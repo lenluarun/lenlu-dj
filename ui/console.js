@@ -23,10 +23,11 @@ document.addEventListener("trackrow",({detail:{row,track}})=>{const star=documen
  if(Object.keys(collection.crates).length){const sel=document.createElement("select");sel.setAttribute("aria-label","Add track to crate");sel.add(new Option("+ Crate",""));Object.keys(collection.crates).forEach(n=>sel.add(new Option(n,n)));sel.onchange=()=>{const items=collection.crates[sel.value];if(items&&!items.includes(track.name))items.push(track.name);saveCollection();sel.selectedIndex=0;};row.append(sel);}
 });
 crates();listing();
-const widgets=decks.map((d,i)=>{
- const channel=document.createElement("section");channel.className="strip";channel.style.setProperty("--color",colors[i]);const title=document.createElement("b");title.textContent="ABCD"[i];channel.append(title,d.el.querySelector(".controls"));
+const widgets=[];
+function buildWidget(d,i){
+ const channel=document.createElement("section");channel.className="strip";channel.style.setProperty("--color",deckColor(i));const title=document.createElement("b");title.textContent=deckName(i);channel.append(title,d.el.querySelector(".controls"));
  const meter=document.createElement("meter");meter.min=0;meter.max=1;channel.append(meter);$("strips").append(channel);
- const platter=document.createElement("button");platter.className="platter";platter.title="Drag horizontally to scrub";platter.setAttribute("aria-label","Scrub deck "+"ABCD"[i]);platter.innerHTML='<span><b>LENLU</b><small>DJ</small></span>';
+ const platter=document.createElement("button");platter.className="platter";platter.title="Drag horizontally to scrub";platter.setAttribute("aria-label","Scrub deck "+deckName(i));platter.innerHTML='<span><b>LENLU</b><small>DJ</small></span>';
  const panel=document.createElement("div");panel.className="hardware";d.el.querySelector(".transport").before(panel);panel.append(platter);
  const pads=d.el.querySelector(".pads"),tools=document.createElement("div");tools.className="padgroup";tools.innerHTML="<small>HOT CUES</small>";tools.append(pads);panel.append(tools);
  let start=0,origin=0;
@@ -35,8 +36,11 @@ const widgets=decks.map((d,i)=>{
  platter.onkeydown=e=>{if(d.track&&["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();d.seek(Math.max(0,Math.min(d.track.buffer.duration,d.pos()+(e.key==="ArrowLeft"?-.25:.25))));}};
  const wave=document.createElement("canvas");wave.width=1440;wave.height=54;$("overview").append(wave);
  return {channel,platter,meter,wave,bytes:new Uint8Array(256)};
-});
-function arrange(){widgets.forEach((w,i)=>{w.channel.hidden=w.wave.hidden=i>=Number($("layout").value);});}
+}
+function arrange(){
+ while(widgets.length<decks.length)widgets.push(buildWidget(decks[widgets.length],widgets.length));
+ widgets.forEach((w,i)=>{w.channel.hidden=w.wave.hidden=decks[i].el.hidden;});
+}
 arrange();document.addEventListener("layoutchange",arrange);
 function waveTile(widget, deck, second, color) {
  const tiles=widget.tiles;
@@ -72,7 +76,7 @@ function update(){
  const g=w.wave.getContext("2d"),width=w.wave.width;g.clearRect(0,0,width,54);if(!d.track)return;
  const left=pos-4;
  for(let second=Math.max(0,Math.floor(left));second<Math.min(pos+4,d.track.buffer.duration);second++){
-   g.drawImage(waveTile(w,d,second,colors[i]),Math.round((second-left)*180),0);
+   g.drawImage(waveTile(w,d,second,deckColor(i)),Math.round((second-left)*180),0);
  }
  g.fillStyle="#ffffff36";for(let beat=Math.ceil((pos-4)*d.bpm/60);beat*60/d.bpm<=pos+4;beat++)g.fillRect((beat*60/d.bpm-pos+4)*width/8,0,1,54);
  g.fillStyle="#fff";g.fillRect(width/2,0,2,54);
@@ -125,3 +129,46 @@ $("sampleFile").onchange=async e=>{
   e.target.value="";
 };
 samplePads();
+
+const queue=[];
+let queueActive=false;
+function showQueue(){
+ const list=$("queueList");list.replaceChildren();
+ queue.forEach((track,index)=>{
+   const item=document.createElement("li"), remove=document.createElement("button");
+   remove.textContent="Remove";remove.onclick=()=>{queue.splice(index,1);showQueue();};
+   item.append(track.name+" ",remove);list.append(item);
+ });
+ const seconds=Math.ceil(queue.reduce((total,t)=>total+t.buffer.duration,0));
+ $("queueTime").textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" queued";
+}
+function enqueueTrack(track){queue.push(track);showQueue();$("queuePanel").open=true;}
+function nextQueued(){
+ const track=queue.shift();queueActive=!!track;
+ if(track){decks[0].load(track);decks[0].play();}
+ showQueue();
+}
+$("queueStart").onclick=()=>{if(queue.length)nextQueued();};
+$("queueStop").onclick=()=>{if(queueActive)decks[0].stop();queueActive=false;};
+document.addEventListener("deckended",e=>{if(queueActive&&e.detail===decks[0])nextQueued();});
+showQueue();
+
+let lineStream, lineSource;
+$("lineIn").onclick=async()=>{
+ const button=$("lineIn");button.disabled=true;
+ try{
+   if(lineStream){
+     lineSource.disconnect();lineStream.getTracks().forEach(track=>track.stop());
+     lineStream=null;lineSource=null;
+   }else{
+     await ctx.resume();
+     lineStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+     lineSource=ctx.createMediaStreamSource(lineStream);lineSource.connect(masterGain);
+   }
+ }catch(error){
+   lineStream?.getTracks().forEach(track=>track.stop());lineStream=null;lineSource=null;
+   status("Audio input unavailable: "+error.message);
+ }finally{
+   button.disabled=false;button.setAttribute("aria-pressed",String(!!lineStream));button.classList.toggle("on",!!lineStream);
+ }
+};

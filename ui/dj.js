@@ -1,10 +1,18 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const ctx = new AudioContext(), masterGain = ctx.createGain(), capture = ctx.createMediaStreamDestination();
-masterGain.connect(ctx.destination); masterGain.connect(capture); masterGain.gain.value = .75;
+const limiter=ctx.createDynamicsCompressor();
+limiter.threshold.value=-2;limiter.knee.value=0;limiter.ratio.value=20;
+limiter.attack.value=.003;limiter.release.value=.08;
+const ceiling=ctx.createWaveShaper();
+ceiling.curve=new Float32Array([-1,0,1]);
+masterGain.connect(limiter);limiter.connect(ceiling);
+ceiling.connect(ctx.destination);ceiling.connect(capture); masterGain.gain.value = .75;
 const decks = [], library = [];
 const status = message => $("notice").textContent = message;
 const colors = ["#43c5f6","#ff726e","#67d4ab","#f3ac68"];
+const deckName=i=>i<26?String.fromCharCode(65+i):String(i+1);
+const deckColor=i=>colors[i%colors.length];
 function demo(name,bpm,root) {
   const rate=22050, beat=60/bpm, buffer=ctx.createBuffer(1,Math.round(rate*beat*32),rate), data=buffer.getChannelData(0);
   for(let i=0;i<data.length;i++){
@@ -27,8 +35,8 @@ function peaks(buffer){
 }
 function add(track){track.peaks=peaks(track.buffer);track.cues=Array(8).fill(null);library.push(track);}
 function createDeck(index){
-  const el=document.createElement("article"),letter="ABCD"[index];
-  el.className="deck";el.style.setProperty("--color",colors[index]);
+  const el=document.createElement("article"),letter=deckName(index);
+  el.className="deck";el.style.setProperty("--color",deckColor(index));
   el.innerHTML='<div class="row"><span class="tag">DECK '+letter+'</span><h3>Empty deck</h3><span class="meta">0:00</span></div><canvas width="960" height="150" class="wave" aria-label="Track overview, click to seek"></canvas><div class="transport"><button data-play>Play</button><button data-start>Cue</button><button data-loop>Loop</button><select data-beats aria-label="Loop length"><option>4</option><option>8</option><option>16</option></select><button data-sync>Sync</button><button data-quantize aria-pressed="false" title="Snap new hot cues to the nearest beat">Quantize</button><label>BPM <input class="bpm" type="number" min="20" max="400" step=".1"></label></div><div class="controls"></div><div class="pads"></div>';
   $("decks").append(el);
   const find=s=>el.querySelector(s), gain=ctx.createGain(), side=ctx.createGain();
@@ -56,14 +64,14 @@ function createDeck(index){
     if(logHistory)document.dispatchEvent(new CustomEvent("trackplay",{detail:d.track}));
     const node=ctx.createBufferSource();node.buffer=d.track.buffer;node.playbackRate.value=d.rate;node.connect(eq[0]);
     if(d.loop){node.loop=true;node.loopStart=d.loop.start;node.loopEnd=d.loop.end;}
-    d.node=node;d.started=ctx.currentTime;node.onended=()=>{if(d.node===node){node.disconnect();d.node=null;d.offset=0;find("[data-play]").textContent="Play";}};
+    d.node=node;d.started=ctx.currentTime;node.onended=()=>{if(d.node===node){node.disconnect();d.node=null;d.offset=0;find("[data-play]").textContent="Play";document.dispatchEvent(new CustomEvent("deckended",{detail:d}));}};
     node.start(0,d.offset);find("[data-play]").textContent="Pause";
   }
   function seek(p){const running=!!d.node;stop();d.offset=p;if(running)play(false);}
   function loopOff(){d.loop=null;find("[data-loop]").classList.remove("on");}
   function pads(){[...find(".pads").children].forEach((b,i)=>b.classList.toggle("on",d.track?.cues[i]!=null));}
   d.load=t=>{stop();loopOff();d.track=t;d.offset=0;d.rate=1;d.bpm=t.bpm||120;updateEcho();find(".bpm").value=d.bpm;find("h3").textContent=t.name;pads();};
-  d.seek=seek;d.stop=stop;d.pos=pos;d.pads=pads;
+  d.play=play;d.seek=seek;d.stop=stop;d.pos=pos;d.pads=pads;
   find("[data-play]").onclick=()=>d.node?stop():play();
   find("[data-start]").onclick=()=>{stop();loopOff();d.offset=0;};
   find("[data-loop]").onclick=()=>{if(!d.track)return;const p=pos();if(d.loop)loopOff();else{const beat=60/d.bpm,start=Math.floor(p/beat)*beat,end=Math.min(start+Number(find("[data-beats]").value)*beat,d.track.buffer.duration);if(end<=start)return;d.loop={start,end};find("[data-loop]").classList.add("on");}seek(p);};
@@ -93,7 +101,7 @@ function createDeck(index){
   d.draw=()=>{if(el.hidden)return;const p=pos(),duration=d.track?.buffer.duration||1;
     const key=[library.indexOf(d.track),Math.floor(p/duration*960),d.loop?.start,d.loop?.end].join("/");if(key===last)return;last=key;
     g.clearRect(0,0,960,150);if(d.loop){g.fillStyle="#244656";g.fillRect(d.loop.start/duration*960,0,(d.loop.end-d.loop.start)/duration*960,150);}
-    g.fillStyle=colors[index];d.track?.peaks.forEach((v,i)=>{const h=Math.max(1,Math.min(70,v*95));g.fillRect(i*2,75-h,1.6,2*h);});
+    g.fillStyle=deckColor(index);d.track?.peaks.forEach((v,i)=>{const h=Math.max(1,Math.min(70,v*95));g.fillRect(i*2,75-h,1.6,2*h);});
     g.fillStyle="#fff";g.fillRect(p/duration*958,0,3,150);find(".meta").textContent=Math.floor(p/60)+":"+String(Math.floor(p%60)).padStart(2,"0");};
   return d;
 }
@@ -104,11 +112,37 @@ function render(){
     const name=document.createElement("strong");name.textContent=t.name;
     const meta=document.createElement("span");meta.textContent=(t.bpm?t.bpm+" BPM · ":"")+Math.round(t.buffer.duration)+" s";
     const loads=document.createElement("div");loads.className="loads";
-    decks.slice(0,Number($("layout").value)).forEach((d,i)=>{const b=document.createElement("button");b.textContent="Load "+"ABCD"[i];b.onclick=()=>d.load(t);loads.append(b);});
+    const count=Number($("layout").value);
+    if(count<=4){
+      decks.slice(0,count).forEach((d,i)=>{const b=document.createElement("button");b.textContent="Load "+deckName(i);b.onclick=()=>d.load(t);loads.append(b);});
+    }else{
+      const select=document.createElement("select");select.setAttribute("aria-label","Destination deck");
+      for(let i=0;i<count;i++)select.add(new Option("Deck "+deckName(i),i));
+      select.value=Number($("deckPage").value)||0;
+      const load=document.createElement("button");load.textContent="Load";load.onclick=()=>decks[select.value].load(t);
+      loads.append(select,load);
+    }
+    const enqueue=document.createElement("button");enqueue.textContent="+ Queue";enqueue.onclick=()=>enqueueTrack(t);loads.append(enqueue);
     row.append(name,meta,loads); document.dispatchEvent(new CustomEvent("trackrow",{detail:{row,track:t}}));$("tracks").append(row);
   });
 }
-function layout(){decks.forEach((d,i)=>{d.el.hidden=i>=Number($("layout").value);if(d.el.hidden)d.stop();});render();document.dispatchEvent(new Event("layoutchange"));}
+function layout(){
+  const count=Number($("layout").value), menu=$("deckPage");
+  const first=Math.min(Number(menu.value)||0,Math.floor((count-1)/4)*4);
+  while(decks.length<count)decks.push(createDeck(decks.length));
+  menu.replaceChildren();
+  for(let i=0;i<count;i+=4)menu.add(new Option("Decks "+deckName(i)+"–"+deckName(Math.min(i+3,count-1)),i));
+  menu.value=first;menu.hidden=count<=4;
+  decks.forEach((d,i)=>{
+    d.el.hidden=i<first||i>=Math.min(first+4,count);
+    d.el.style.gridRow=String(1+Math.floor((i%4)/2));
+    if(i>=count && d.node)d.stop();
+  });
+  cross();render();document.dispatchEvent(new Event("layoutchange"));
+}
+$("deckPage").onchange=layout;
+$("layout").replaceChildren();
+for(let n=2;n<=99;n++)$("layout").add(new Option(n+" decks",n));
 function cross(){const a=(Number($("xf").value)+1)*Math.PI/4;decks.forEach((d,i)=>d.side.gain.setTargetAtTime(i%2?Math.sin(a):Math.cos(a),ctx.currentTime,.01));}
 for(let i=0;i<4;i++)decks.push(createDeck(i));
 add(demo("Night Transit",124,55));add(demo("Signal Drift",128,65.406));decks[0].load(library[0]);decks[1].load(library[1]);layout();cross();

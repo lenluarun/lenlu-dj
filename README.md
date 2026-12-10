@@ -13,8 +13,10 @@ Open `dist/Lenlu DJ.exe` on Windows. To run from source with Python 3.11, instal
 - Enable **Quantize** to snap new hot cues to the nearest beat on the deck grid. The **Filter** slider controls the channel low-pass cutoff, and **Echo** blends in a tempo-synced one-beat delay.
 - Click an empty numbered pad to store a cue, click again to recall it, or Shift-click to clear it. Cues and imported tracks last for the session.
 - Click **Sync** to match the tempo and beat phase of the first other playing deck. Playback-rate changes also affect pitch.
-- The crossfader groups A and C on the left and B and D on the right. Changing to two decks stops C and D.
+- Choose 2–99 decks. Above four decks, use the deck page selector to change the visible controls. Playback continues on other pages. Reducing the count stops decks outside the selected count. The crossfader alternates left and right by deck index.
 - Click **Record**, then **Stop recording** to save the master mix. Recording format and decoding support depend on the platform web engine. Tracks are decoded in memory and recordings are buffered until stopped.
+
+Use **+ Queue** on a library track and **Play queue on A** for consecutive playback. The queue shows the duration of waiting tracks and advances when the current track ends. **Line in** routes the default system audio input to the master and recording after microphone permission is granted. Use headphones when monitoring a microphone. The master path includes a peak compressor and a hard output ceiling.
 
 ## Performance console
 
