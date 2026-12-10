@@ -5,7 +5,8 @@ import sys
 
 base = Path(__file__).resolve().parent
 args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--windowed", "--name", "Lenlu DJ",
-        "--add-data", "ui:ui"]
+        "--add-data", "ui:ui", "--add-data", "packaging/upgrade.ps1:packaging",
+        "--add-data", "packaging/upgrade.sh:packaging"]
 if platform.system() == "Windows":
     args += ["--onefile", "--icon", "ui/icon.ico"]
 elif platform.system() == "Darwin":

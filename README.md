@@ -38,3 +38,9 @@ The library sidebar supports favorites, play history and named crates. Create a 
 | Services and output | Licensed streaming integrations, cloud sync, radio broadcasting, social uploads, additional recording codecs and streaming recording restrictions |
 | Video and timeline | Video decks and export, karaoke queues, visualizations, multitrack timeline, transition automation, plugin hosting and DAW interchange |
 | Distribution | macOS build and runtime validation, signed installers, device compatibility tests, localization and skins |
+
+## Releases and automatic updates
+
+Packaged builds from 1.1.0 check the latest stable GitHub release at startup. A newer matching binary downloads in the background and is checked against GitHub's SHA-256 digest. Close the app normally after the download to apply it. Windows keeps the executable at its current location. On macOS a writable app bundle is replaced in place. Protected or translocated Mac installations open the native package installer, which can prompt for authorization. Older builds require a one-time manual installation.
+
+To publish, set VERSION in updater.py, commit the source and push the corresponding vMAJOR.MINOR.PATCH tag. The desktop workflow builds all three targets before publishing the release assets. Keep the asset filenames stable for existing clients.

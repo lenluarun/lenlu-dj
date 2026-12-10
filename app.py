@@ -1,7 +1,10 @@
 import base64
 from pathlib import Path
 
+import threading
+
 import webview
+from updater import ReleaseUpdater
 
 
 class RecordingFiles:
@@ -22,4 +25,7 @@ if __name__ == "__main__":
     page = Path(__file__).resolve().parent / "ui" / "index.html"
     webview.create_window("Lenlu DJ · Lenlu Groups", str(page), js_api=RecordingFiles(),
                           width=1440, height=940, min_size=(900, 650), background_color="#10141c")
+    updater = ReleaseUpdater()
+    threading.Thread(target=updater.check, daemon=True).start()
     webview.start(private_mode=False)
+    updater.apply_on_exit()

@@ -7,6 +7,6 @@ mkdir -p "$out"
 test -x "$app/Contents/MacOS/Lenlu DJ"
 test -n "$(find "$app/Contents" -name index.html -print -quit)"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/Lenlu-DJ.app.zip"
-pkgbuild --component "$app" --install-location /Applications --identifier com.lenlugroups.lenludj --version 1.0 "$out/Lenlu-DJ.pkg"
+pkgbuild --component "$app" --install-location /Applications --identifier com.lenlugroups.lenludj --version "$(python -c 'from updater import VERSION; print(VERSION)')" "$out/Lenlu-DJ.pkg"
 pkgutil --payload-files "$out/Lenlu-DJ.pkg" | grep 'Lenlu DJ.app/Contents/MacOS/Lenlu DJ$'
 cp packaging/macos.sh "$out/"

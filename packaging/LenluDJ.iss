@@ -1,7 +1,10 @@
+#ifndef AppRelease
+#define AppRelease "1.1.0"
+#endif
 [Setup]
 AppId=com.lenlugroups.lenludj
 AppName=Lenlu DJ
-AppVersion=1.0
+AppVersion={#AppRelease}
 AppPublisher=Lenlu Groups
 DefaultDirName={localappdata}\Programs\Lenlu DJ
 PrivilegesRequired=lowest

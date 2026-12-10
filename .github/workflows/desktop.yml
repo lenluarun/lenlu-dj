@@ -2,11 +2,14 @@ name: Desktop installers
 on:
   workflow_dispatch:
   push:
+    branches: [main]
+    tags: ["v*"]
     paths:
       - ".github/workflows/desktop.yml"
       - "packaging/**"
       - "ui/**"
       - "app.py"
+      - "updater.py"
       - "build.py"
       - "requirements.txt"
 permissions:
@@ -35,7 +38,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/LenluDJ.iss
+          $version = python -c "from updater import VERSION; print(VERSION)"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppRelease=$version" packaging/LenluDJ.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item 'dist/Lenlu DJ.exe', 'packaging/LenluDJ.iss' dist/packages
       - name: Build macOS installer and app archive
@@ -46,3 +50,35 @@ jobs:
           name: Lenlu-DJ-${{ matrix.artifact }}
           path: dist/packages/
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish all platform downloads together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test "$TAG" = "v$(python -c 'from updater import VERSION; print(VERSION)')"
+          mkdir release
+          win="artifacts/Lenlu-DJ-Windows-x64"
+          cp "$win/Lenlu DJ.exe" release/Lenlu-DJ-Windows-x64.exe
+          cp "$win/Lenlu-DJ-Setup.exe" release/Lenlu-DJ-Windows-x64-Setup.exe
+          cp "$win/LenluDJ.iss" release/
+          for arch in Apple-Silicon Intel; do
+            prefix="Lenlu-DJ-macOS-$arch"
+            for ext in pkg app.zip; do
+              cp "artifacts/$prefix/Lenlu-DJ.$ext" "release/$prefix.$ext"
+            done
+          done
+          cp packaging/macos.sh release/
+          gh release create "$TAG" release/* --verify-tag --title "Lenlu DJ $TAG" --generate-notes
