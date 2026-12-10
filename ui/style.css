@@ -22,3 +22,12 @@ main {max-width:1920px;padding:12px clamp(10px,1.4vw,26px)}
 .library .row:hover {background:#263444}
 #tracks {max-height:42vh;overflow:auto;scrollbar-color:#47505d #15191f}
 button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid #a2dcff;outline-offset:2px}
+
+#karaoke {width:min(760px,94vw)}
+#singerForm {display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;text-align:left}
+#singerForm label {display:grid;gap:4px}
+#singerForm input {background:#10161e;border:1px solid #536071;padding:6px;min-width:0}
+#lyricLine {display:grid;align-content:center;background:#10151d;font-size:clamp(24px,4vw,54px);min-height:3em;margin:12px 0}
+:fullscreen #karaoke {width:100vw;max-width:none;height:100vh;max-height:none}
+:fullscreen #karaoke #singerForm {display:none}
+:fullscreen #lyricLine {min-height:50vh}
