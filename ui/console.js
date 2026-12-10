@@ -1,174 +1,300 @@
 "use strict";
-const collection=JSON.parse(localStorage.getItem("lenlu.collection")||'{"favorites":[],"history":[],"crates":{}}');
-function saveCollection(){localStorage.setItem("lenlu.collection",JSON.stringify(collection));}
-let view="All tracks";
-function listing(){
-  $("listTitle").textContent=view;
-  window.trackFilter=t=>view==="All tracks" || (view==="Favorites"?collection.favorites:view==="Play history"?collection.history:collection.crates[view]||[]).includes(t.name);
-  for(const button of document.querySelectorAll(".sources button"))button.classList.toggle("selected",button.textContent===view);
-  render();
+const widgets = [];
+const METER_SEGS = 14;
+
+function buildMeterCol(id) {
+  const col = $(id);
+  const segs = [];
+  for (let i = METER_SEGS - 1; i >= 0; i--) {
+    const seg = document.createElement("span");
+    const zone = i >= 12 ? "red" : i >= 8 ? "amber" : "green";
+    seg.className = "meter-seg " + zone;
+    col.append(seg);
+    segs.push(seg);
+  }
+  return segs.reverse();
 }
-function choose(button,name){button.onclick=()=>{view=name;listing();};}
-choose($("all"),"All tracks");choose($("recent"),"Play history");choose($("stars"),"Favorites");
-function crates(){
-  $("crates").replaceChildren();
-  Object.keys(collection.crates).forEach(name=>{const b=document.createElement("button");b.textContent=name;choose(b,name);$("crates").append(b);});
-}
-$("newcrate").onclick=()=>$("crateDialog").showModal();
-$("crateDialog").onclose=()=>{const name=$("crateName").value.trim();if($("crateDialog").returnValue!=="ok"||!name)return;
- if(name in collection.crates||["All tracks","Favorites","Play history"].includes(name))return status("Choose a different crate name.");
- collection.crates[name]=[];saveCollection();crates();listing();$("crateName").value="";};
-document.addEventListener("trackplay",({detail:t})=>{collection.history=[t.name,...collection.history.filter(n=>n!==t.name)].slice(0,500);saveCollection();if(view==="Play history")render();});
-document.addEventListener("trackrow",({detail:{row,track}})=>{const star=document.createElement("button");star.className="star";star.textContent=collection.favorites.includes(track.name)?"★":"☆";star.title="Toggle favorite";star.onclick=()=>{const list=collection.favorites;list.includes(track.name)?list.splice(list.indexOf(track.name),1):list.push(track.name);saveCollection();render();};row.prepend(star);
- if(Object.keys(collection.crates).length){const sel=document.createElement("select");sel.setAttribute("aria-label","Add track to crate");sel.add(new Option("+ Crate",""));Object.keys(collection.crates).forEach(n=>sel.add(new Option(n,n)));sel.onchange=()=>{const items=collection.crates[sel.value];if(items&&!items.includes(track.name))items.push(track.name);saveCollection();sel.selectedIndex=0;};row.append(sel);}
-});
-crates();listing();
-const widgets=[];
-function buildWidget(d,i){
- const channel=document.createElement("section");channel.className="strip";channel.style.setProperty("--color",deckColor(i));const title=document.createElement("b");title.textContent=deckName(i);channel.append(title,d.el.querySelector(".controls"));
- const meter=document.createElement("meter");meter.min=0;meter.max=1;channel.append(meter);$("strips").append(channel);
- const platter=document.createElement("button");platter.className="platter";platter.title="Drag horizontally to scrub";platter.setAttribute("aria-label","Scrub deck "+deckName(i));platter.innerHTML='<span aria-hidden="true">▂▅█▆▃</span>';
- const panel=document.createElement("div");panel.className="hardware";d.el.querySelector(".transport").before(panel);panel.append(platter);
- const pads=d.el.querySelector(".pads"),tools=document.createElement("div");tools.className="padgroup";tools.innerHTML="<small>HOT CUES</small>";tools.append(pads);panel.append(tools);
- let start=0,origin=0;
- platter.onpointerdown=e=>{platter.setPointerCapture(e.pointerId);start=e.clientX;origin=d.pos();};
- platter.onpointermove=e=>{if(platter.hasPointerCapture(e.pointerId)&&d.track)d.seek(Math.min(d.track.buffer.duration,Math.max(0,origin+(e.clientX-start)/65)));};
- platter.onkeydown=e=>{if(d.track&&["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();d.seek(Math.max(0,Math.min(d.track.buffer.duration,d.pos()+(e.key==="ArrowLeft"?-.25:.25))));}};
- const wave=document.createElement("canvas");wave.width=1440;wave.height=54;$("overview").append(wave);
- return {channel,platter,meter,wave,bytes:new Uint8Array(256)};
-}
-function arrange(){
- while(widgets.length<decks.length)widgets.push(buildWidget(decks[widgets.length],widgets.length));
- widgets.forEach((w,i)=>{w.channel.hidden=w.wave.hidden=decks[i].el.hidden;});
-}
-arrange();document.addEventListener("layoutchange",arrange);
-function waveTile(widget, deck, second, color) {
- const tiles=widget.tiles;
- if(tiles.has(second)) return tiles.get(second);
- const tile=document.createElement("canvas");
- tile.width=180;
- tile.height=54;
- const g=tile.getContext("2d"), buffer=deck.track.buffer;
- const data=buffer.getChannelData(0), rate=buffer.sampleRate;
- g.fillStyle=color;
- for(let x=0;x<180;x+=2){
-   const start=Math.floor((second+x/180)*rate);
-   if(start<0 || start>=data.length)continue;
-   let peak=0;
-   const end=Math.min(data.length,start+rate/90);
-   for(let j=start;j<end;j+=8)peak=Math.max(peak,Math.abs(data[j]));
-   g.fillRect(x,27-peak*28,2,Math.max(1,peak*56));
- }
- if(tiles.size>=12)tiles.delete(tiles.keys().next().value);
- tiles.set(second,tile);
- return tile;
-}
-function update(){
- if(document.hidden)return;
- decks.forEach((d,i)=>{const w=widgets[i];if(w.channel.hidden)return;
- d.draw();
- const pos=d.pos();
- if(w.track!==d.track){w.tiles=new Map();w.track=d.track;w.lastPos=undefined;}
- if(!d.node && !w.running && w.lastPos===pos && w.bpm===d.bpm)return;
- w.running=!!d.node;w.lastPos=pos;w.bpm=d.bpm;
- d.meter.getByteTimeDomainData(w.bytes);let peak=0;for(const b of w.bytes)peak=Math.max(peak,Math.abs(b-128)/128);w.meter.value=peak;
- w.platter.style.setProperty("--rotation",pos*190+"deg");
- const g=w.wave.getContext("2d"),width=w.wave.width;g.clearRect(0,0,width,54);if(!d.track)return;
- const left=pos-4;
- for(let second=Math.max(0,Math.floor(left));second<Math.min(pos+4,d.track.buffer.duration);second++){
-   g.drawImage(waveTile(w,d,second,deckColor(i)),Math.round((second-left)*180),0);
- }
- g.fillStyle="#ffffff36";for(let beat=Math.ceil((pos-4)*d.bpm/60);beat*60/d.bpm<=pos+4;beat++)g.fillRect((beat*60/d.bpm-pos+4)*width/8,0,1,54);
- g.fillStyle="#fff";g.fillRect(width/2,0,2,54);
- });}
-setInterval(update,50);
-const banks=Array.from({length:8},()=>Array(8).fill(null));
-const bankMenu=$("bank");
-function bankOption(index){bankMenu.add(new Option("Bank "+(index+1),index));}
-banks.forEach((_,index)=>bankOption(index));
-$("newBank").onclick=()=>{
-  const index=banks.push(Array(8).fill(null))-1;
-  bankOption(index);bankMenu.value=index;samplePads();
-};
-$("newSlot").onclick=()=>{banks[bankMenu.selectedIndex].push(null);samplePads();};
-let assignment;
-function samplePads(){
-  const bank=banks[bankMenu.selectedIndex];
-  $("samples").replaceChildren();
-  bank.forEach((slot,index)=>{
-    const button=document.createElement("button");
-    button.textContent=slot?.name||"+ "+String(index+1).padStart(2,"0");
-    button.classList.toggle("on",!!slot?.loop);
-    button.onclick=e=>{
-      if(e.shiftKey||!slot){assignment={bank,index};$("sampleFile").click();return;}
-      const mode=$("sampleMode").value;
-      if(slot.loop){slot.loop.stop();slot.loop=null;samplePads();return;}
-      if(mode==="Stutter")for(const voice of slot.voices)voice.stop();
-      ctx.resume();
-      const source=ctx.createBufferSource();
-      source.buffer=slot.buffer;source.loop=mode==="Loop";source.connect(masterGain);
-      slot.voices.add(source);
-      if(source.loop)slot.loop=source;
-      source.onended=()=>{source.disconnect();slot.voices.delete(source);};
-      source.start();samplePads();
-    };
-    $("samples").append(button);
+
+const meterLSegs = buildMeterCol("meterL");
+const meterRSegs = buildMeterCol("meterR");
+
+function buildWidget(d, i) {
+  const platter = d.el.querySelector(".platter");
+  let startX = 0;
+  let originPos = 0;
+
+  platter.onpointerdown = (e) => {
+    platter.setPointerCapture(e.pointerId);
+    startX = e.clientX;
+    originPos = d.pos();
+    if (d.slipMode) d.beginSlip();
+  };
+  platter.onpointermove = (e) => {
+    if (platter.hasPointerCapture(e.pointerId) && d.track) {
+      const sens = d.vinylMode ? Number(S("jogSensitivityScratch") || 1) : Number(S("jogSensitivityBend") || 1) * 0.4;
+      d.seek(originPos + ((e.clientX - startX) / 65) * sens);
+    }
+  };
+  const endScratch = () => {
+    if (d.slipMode) d.endSlip();
+  };
+  platter.onpointerup = endScratch;
+  platter.onpointercancel = endScratch;
+  platter.onkeydown = (e) => {
+    if (d.track && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      d.seek(d.pos() + (e.key === "ArrowLeft" ? -0.25 : 0.25));
+    }
+  };
+
+  const lane = document.createElement("div");
+  lane.className = "wave-lane";
+  lane.dataset.deck = deckName(i).toLowerCase();
+
+  const hud = document.createElement("div");
+  hud.className = "lane-hud";
+
+  const badge = document.createElement("span");
+  badge.className = "lane-badge";
+  badge.textContent = deckName(i);
+
+  const dotsWrap = document.createElement("div");
+  dotsWrap.className = "beat-dots";
+  const beatDots = [];
+  for (let k = 0; k < 4; k++) {
+    const dot = document.createElement("span");
+    dotsWrap.append(dot);
+    beatDots.push(dot);
+  }
+  hud.append(badge, dotsWrap);
+
+  const wave = document.createElement("canvas");
+  wave.width = 1672;
+  wave.height = 74;
+  lane.append(hud, wave);
+  $("overview").append(lane);
+
+  let laneStart = 0;
+  let laneOrigin = 0;
+  lane.onpointerdown = (e) => {
+    if (!d.track) return;
+    lane.setPointerCapture(e.pointerId);
+    laneStart = e.clientX;
+    laneOrigin = d.pos();
+  };
+  lane.onpointermove = (e) => {
+    if (lane.hasPointerCapture(e.pointerId) && d.track) {
+      const span = Math.max(2, Number(S("rhythmZoom") || 8));
+      const pxPerSec = wave.clientWidth / span;
+      d.seek(laneOrigin - (e.clientX - laneStart) / Math.max(20, pxPerSec));
+    }
+  };
+
+  lane.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    lane.classList.add("drag-over");
   });
-}
-bankMenu.onchange=samplePads;
-$("sampleFile").onchange=async e=>{
-  const file=e.target.files[0];
-  if(!file)return;
-  const {bank,index}=assignment;
-  try{
-    const buffer=await ctx.decodeAudioData(await file.arrayBuffer());
-    if(bank[index])for(const voice of bank[index].voices)voice.stop();
-    bank[index]={name:file.name,buffer,voices:new Set(),loop:null};
-    samplePads();
-  }catch{status("Could not decode sample.");}
-  e.target.value="";
-};
-samplePads();
+  lane.addEventListener("dragleave", () => lane.classList.remove("drag-over"));
+  lane.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    lane.classList.remove("drag-over");
+    const rawIdx = e.dataTransfer?.getData("text/phase-track");
+    const idxNum = rawIdx !== "" && rawIdx != null ? Number(rawIdx) : window.__phaseDragTrackIndex;
+    window.__phaseDragTrackIndex = -1;
+    if (Number.isInteger(idxNum) && idxNum >= 0 && library[idxNum]) {
+      d.load(library[idxNum]);
+      return;
+    }
+    if (e.dataTransfer?.files?.length && typeof importAudioFiles === "function") {
+      const added = await importAudioFiles(e.dataTransfer.files);
+      if (added) d.load(added);
+    }
+  });
 
-const queue=[];
-let queueActive=false;
-function showQueue(){
- const list=$("queueList");list.replaceChildren();
- queue.forEach((track,index)=>{
-   const item=document.createElement("li"), remove=document.createElement("button");
-   remove.textContent="Remove";remove.onclick=()=>{queue.splice(index,1);showQueue();};
-   item.append(track.name+" ",remove);list.append(item);
- });
- const seconds=Math.ceil(queue.reduce((total,t)=>total+t.buffer.duration,0));
- $("queueTime").textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" queued";if(window.deckProFilter)render();
+  return {
+    platter,
+    wave,
+    beatDots,
+    tiles: new Map(),
+    bytes: new Uint8Array(256),
+  };
 }
-function enqueueTrack(track){queue.push(track);showQueue();$("queuePanel").open=true;}
-function nextQueued(){
- const track=queue.shift();queueActive=!!track;
- if(track){decks[0].load(track);decks[0].play();}
- showQueue();
-}
-$("queueStart").onclick=()=>{if(queue.length)nextQueued();};
-$("queueStop").onclick=()=>{if(queueActive)decks[0].stop();queueActive=false;};
-document.addEventListener("deckended",e=>{if(queueActive&&e.detail===decks[0])nextQueued();});
-showQueue();
 
-let lineStream, lineSource;
-$("lineIn").onclick=async()=>{
- const button=$("lineIn");button.disabled=true;
- try{
-   if(lineStream){
-     lineSource.disconnect();lineStream.getTracks().forEach(track=>track.stop());
-     lineStream=null;lineSource=null;
-   }else{
-     await ctx.resume();
-     lineStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-     lineSource=ctx.createMediaStreamSource(lineStream);lineSource.connect(masterGain);
-   }
- }catch(error){
-   lineStream?.getTracks().forEach(track=>track.stop());lineStream=null;lineSource=null;
-   status("Audio input unavailable: "+error.message);
- }finally{
-   button.disabled=false;button.setAttribute("aria-pressed",String(!!lineStream));button.classList.toggle("on",!!lineStream);
- }
-};
+decks.forEach((d, i) => widgets.push(buildWidget(d, i)));
+
+function waveTile(widget, deck, second, color, waveType, centered) {
+  const key = `${second}_${waveType}_${centered ? "c" : "b"}`;
+  const tiles = widget.tiles;
+  if (tiles.has(key)) return tiles.get(key);
+  const tile = document.createElement("canvas");
+  const w = 209;
+  const h = 74;
+  tile.width = w;
+  tile.height = h;
+  const g = tile.getContext("2d");
+  const buffer = deck.track.buffer;
+  const data = buffer.getChannelData(0);
+  const rate = buffer.sampleRate;
+
+  for (let x = 0; x < w; x += 2) {
+    const start = Math.floor((second + x / w) * rate);
+    if (start < 0 || start >= data.length) continue;
+    let peak = 0;
+    let prev = data[start];
+    let crossings = 0;
+    const end = Math.min(data.length, start + rate / 90);
+    for (let j = start; j < end; j += 4) {
+      const v = data[j];
+      peak = Math.max(peak, Math.abs(v));
+      if ((v >= 0 && prev < 0) || (v < 0 && prev >= 0)) crossings++;
+      prev = v;
+    }
+
+    if (waveType === "Monochrome") {
+      g.fillStyle = "#d1d5db";
+    } else if (waveType === "Blue/Orange") {
+      g.fillStyle = crossings < 10 ? "#fa9a39" : "#25e5fe";
+    } else if (waveType === "3-Band") {
+      if (crossings < 6) g.fillStyle = "#ef4444";
+      else if (crossings < 18) g.fillStyle = "#f59e0b";
+      else g.fillStyle = "#38bdf8";
+    } else if (waveType === "RGB Spectrum") {
+      if (crossings < 6) g.fillStyle = "#fa9a39";
+      else if (crossings < 18) g.fillStyle = "#34d399";
+      else g.fillStyle = color;
+    } else {
+      g.fillStyle = color;
+    }
+
+    const barH = Math.max(2, peak * (h - 8));
+    if (centered) {
+      g.fillRect(x, h / 2 - barH / 2, 1.6, barH);
+    } else {
+      g.fillRect(x, h - barH - 2, 1.6, barH);
+    }
+  }
+  if (tiles.size >= 24) tiles.delete(tiles.keys().next().value);
+  tiles.set(key, tile);
+  return tile;
+}
+
+function paintMeter(segs, level) {
+  if (S("vuMeter") === false) {
+    segs.forEach((seg) => seg.classList.remove("on"));
+    return;
+  }
+  const lit = Math.round(Math.max(0, Math.min(1, level * 1.45)) * METER_SEGS);
+  segs.forEach((seg, idx) => seg.classList.toggle("on", idx < lit));
+}
+
+function update() {
+  if (document.hidden) return;
+  const peaksOut = [0, 0];
+  const colored = S("coloredWaveforms") !== false;
+  const waveType = colored ? (S("skinWaveformType") || "RGB Spectrum") : "Flat";
+  const centered = S("waveformCenter") !== false;
+  const overviewEl = $("overview");
+  if (overviewEl) {
+    const ovType = S("skinOverviewType") || "Stacked Dual";
+    overviewEl.classList.toggle("side-by-side", ovType === "Side-by-Side");
+    overviewEl.classList.toggle("no-playhead-shadow", S("skinPlayheadShadow") === false);
+  }
+
+  decks.forEach((d, i) => {
+    const w = widgets[i];
+    if (!w) return;
+    d.draw();
+
+    const pos = d.pos();
+    const beatIdx = Math.floor((pos * d.bpm) / 60) % 4;
+    w.beatDots.forEach((dot, idx) => dot.classList.toggle("on", !!d.node && idx === beatIdx));
+
+    d.meter.getByteTimeDomainData(w.bytes);
+    let peak = 0;
+    for (const b of w.bytes) peak = Math.max(peak, Math.abs(b - 128) / 128);
+    peaksOut[i] = d.node ? Math.max(0.08, peak) : peak;
+
+    const span = Math.max(2, Number(S("rhythmZoom") || 8));
+    const halfSpan = span / 2;
+    if (w.track !== d.track) {
+      w.tiles.clear();
+      w.track = d.track;
+      w.lastPos = undefined;
+    }
+    if (!d.node && !w.running && w.lastPos === pos && w.bpm === d.bpm && w.span === span && w.loopActive === d.loopActive && w.waveType === waveType && w.centered === centered) return;
+    w.running = !!d.node;
+    w.lastPos = pos;
+    w.bpm = d.bpm;
+    w.span = span;
+    w.loopActive = d.loopActive;
+    w.waveType = waveType;
+    w.centered = centered;
+
+    const g = w.wave.getContext("2d");
+    const width = w.wave.width;
+    const height = w.wave.height;
+    g.clearRect(0, 0, width, height);
+
+    if (centered) {
+      g.fillStyle = "rgba(255,255,255,0.1)";
+      g.fillRect(0, height / 2, width, 1);
+    }
+
+    if (!d.track) return;
+    const pxPerSec = width / span;
+    const left = pos - halfSpan;
+
+    if (d.loopActive && d.loopEnd > d.loopStart) {
+      const lx0 = (d.loopStart - left) * pxPerSec;
+      const lx1 = (d.loopEnd - left) * pxPerSec;
+      g.fillStyle = i === 0 ? "rgba(37,229,254,0.18)" : "rgba(250,154,57,0.18)";
+      g.fillRect(lx0, 0, Math.max(2, lx1 - lx0), height);
+    }
+
+    for (
+      let second = Math.max(0, Math.floor(left));
+      second < Math.min(pos + halfSpan, d.track.buffer.duration);
+      second++
+    ) {
+      g.drawImage(
+        waveTile(w, d, second, deckColor(i), waveType, centered),
+        Math.round((second - left) * pxPerSec),
+        0,
+        Math.ceil(pxPerSec),
+        height
+      );
+    }
+
+    // Hot Cue Flag Markers on Waveform
+    (d.track.cues || []).forEach((cueSec, idx) => {
+      if (cueSec == null || cueSec < left || cueSec > pos + halfSpan) return;
+      const cx = Math.round((cueSec - left) * pxPerSec);
+      g.fillStyle = deckColor(i);
+      g.fillRect(cx, 0, 2, height);
+      g.fillRect(cx, 0, 12, 12);
+      g.fillStyle = "#090a0b";
+      g.font = "bold 9px sans-serif";
+      g.fillText(String(idx + 1), cx + 3, 9);
+    });
+
+    if (S("showGridLines") !== false) {
+      g.fillStyle = "rgba(255,255,255,0.14)";
+      for (
+        let beat = Math.ceil((left * d.bpm) / 60);
+        (beat * 60) / d.bpm <= pos + halfSpan;
+        beat++
+      ) {
+        const bx = Math.round((((beat * 60) / d.bpm - left) * width) / span);
+        g.fillRect(bx, 0, beat % 4 === 0 ? 1.5 : 1, height);
+      }
+    }
+  });
+
+  const masterScale = masterMuted ? 0 : masterRampFactor * Number($("master")?.value ?? 0.85);
+  const stereo = Math.max(peaksOut[0], peaksOut[1]);
+  paintMeter(meterLSegs, masterScale * Math.min(1, peaksOut[0] * 0.7 + stereo * 0.45));
+  paintMeter(meterRSegs, masterScale * Math.min(1, peaksOut[1] * 0.7 + stereo * 0.45));
+}
+
+setInterval(update, 40);
+update();

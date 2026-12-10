@@ -1,0 +1,5 @@
+{
+  "name": "Lenlu DJ · DeckPro",
+  "description": "Browser-based performance DJ mixer, sampler, and karaoke console with Web Audio decks, EQ, effects, and crate management.",
+  "requestFramePermissions": ["microphone"]
+}

@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Phase · Remote</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #090a0b;
+      --panel: #131415;
+      --line: #383a3b;
+      --text: #f2f2f2;
+      --muted: #adb0b1;
+      --a: #25e5fe;
+      --b: #fa9a39;
+      --red: #ff3b3b;
+      --green: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      display: grid;
+      grid-template-rows: auto auto auto 1fr;
+      gap: 8px;
+      padding: 10px;
+    }
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: #18191a;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+    .brand img { width: 26px; height: 26px; border-radius: 5px; }
+    .badge { font-size: 11px; padding: 3px 8px; border-radius: 4px; border: 1px solid var(--line); color: var(--green); }
+    .mute-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .mute-grid button, .deck-card button, .track-row button {
+      font: inherit;
+      font-weight: 600;
+      font-size: 12px;
+      color: var(--text);
+      background: #1d1f21;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      padding: 10px 8px;
+      cursor: pointer;
+    }
+    .mute-grid button:active, .deck-card button:active { transform: translateY(1px); }
+    .btn-red { border-color: rgba(255, 59, 59, 0.7) !important; color: #ff7b7b !important; }
+    .btn-green { border-color: rgba(34, 197, 94, 0.7) !important; color: #6ee7b7 !important; }
+    .decks {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 8px;
+    }
+    .deck-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .deck-card.a { --accent: var(--a); }
+    .deck-card.b { --accent: var(--b); }
+    .deck-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .deck-tag {
+      width: 30px; height: 30px; display: grid; place-items: center;
+      border: 1.5px solid var(--accent); color: var(--accent); border-radius: 5px; font-weight: 700;
+    }
+    .title { font-weight: 600; font-size: 15px; }
+    .sub { font-size: 12px; color: var(--muted); }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+    .btn-play { border-color: var(--accent) !important; color: var(--accent) !important; }
+    .btn-play.on { background: var(--accent) !important; color: #090a0b !important; }
+    .cross-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .cross-card input { flex: 1; accent-color: var(--red); }
+    .lib-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px 12px;
+      overflow: auto;
+      max-height: 36dvh;
+    }
+    .track-row {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 8px;
+      align-items: center;
+      padding: 7px 0;
+      border-bottom: 1px solid #242628;
+    }
+    .track-row button { padding: 5px 10px; }
+    @media (max-width: 560px) {
+      .mute-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <img src="/icon.png" alt="Lenlu">
+      <span>Phase · Remote</span>
+    </div>
+    <span class="badge" id="linkStatus">Live</span>
+  </header>
+
+  <section class="mute-grid" aria-label="Mute and Fade controls">
+    <button type="button" class="btn-red" onclick="send('instantMute')">Mute</button>
+    <button type="button" class="btn-red" onclick="send('fadeOutMute')">Fade -</button>
+    <button type="button" class="btn-green" onclick="send('fadeInUnmute')">Fade +</button>
+    <button type="button" class="btn-green" onclick="send('instantUnmute')">Unmute</button>
+  </section>
+
+  <section class="decks">
+    <article class="deck-card a">
+      <div class="deck-top">
+        <span class="deck-tag">A</span>
+        <div style="flex:1;min-width:0">
+          <div class="title" id="titleA">Night Transit</div>
+          <div class="sub" id="metaA">128.0 BPM</div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" onclick="send('cue', { deck: 0 })">CUE</button>
+        <button type="button" id="playA" class="btn-play" onclick="send('play', { deck: 0 })">PLAY</button>
+        <button type="button" onclick="send('sync', { deck: 0 })">SYNC</button>
+      </div>
+      <div class="btn-row" style="grid-template-columns: repeat(4, 1fr)">
+        <button type="button" onclick="send('hotcue', { deck: 0, pad: 0 })">1</button>
+        <button type="button" onclick="send('hotcue', { deck: 0, pad: 1 })">2</button>
+        <button type="button" onclick="send('hotcue', { deck: 0, pad: 2 })">3</button>
+        <button type="button" onclick="send('hotcue', { deck: 0, pad: 3 })">4</button>
+      </div>
+    </article>
+
+    <article class="deck-card b">
+      <div class="deck-top">
+        <span class="deck-tag">B</span>
+        <div style="flex:1;min-width:0">
+          <div class="title" id="titleB">Soft Circuit</div>
+          <div class="sub" id="metaB">128.0 BPM</div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" onclick="send('cue', { deck: 1 })">CUE</button>
+        <button type="button" id="playB" class="btn-play" onclick="send('play', { deck: 1 })">PLAY</button>
+        <button type="button" onclick="send('sync', { deck: 1 })">SYNC</button>
+      </div>
+      <div class="btn-row" style="grid-template-columns: repeat(4, 1fr)">
+        <button type="button" onclick="send('hotcue', { deck: 1, pad: 0 })">1</button>
+        <button type="button" onclick="send('hotcue', { deck: 1, pad: 1 })">2</button>
+        <button type="button" onclick="send('hotcue', { deck: 1, pad: 2 })">3</button>
+        <button type="button" onclick="send('hotcue', { deck: 1, pad: 3 })">4</button>
+      </div>
+    </article>
+  </section>
+
+  <section class="cross-card">
+    <strong>A</strong>
+    <input id="xf" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Crossfader">
+    <strong>B</strong>
+  </section>
+
+  <section class="cross-card">
+    <strong>MASTER</strong>
+    <input id="masterVol" type="range" min="0" max="1" step="0.01" value="0.85" aria-label="Master Volume">
+    <strong id="masterVolPct" style="min-width:38px;text-align:right">85%</strong>
+  </section>
+
+  <section class="lib-card" id="trackList"></section>
+
+  <script>
+    async function send(action, payload = {}) {
+      try {
+        await fetch("/api/remote/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, ...payload })
+        });
+      } catch {}
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    document.getElementById("xf").oninput = (e) => send("crossfader", { value: Number(e.target.value) });
+    document.getElementById("masterVol").oninput = (e) => {
+      const val = Number(e.target.value);
+      document.getElementById("masterVolPct").textContent = Math.round(val * 100) + "%";
+      send("masterVolume", { value: val });
+    };
+
+    function applyState(st) {
+      if (!st || !st.decks) return;
+      const [a, b] = st.decks;
+      if (a) {
+        document.getElementById("titleA").textContent = a.name || "Empty";
+        document.getElementById("metaA").textContent = `${Number(a.bpm || 128).toFixed(1)} BPM · ${a.key || "—"}`;
+        document.getElementById("playA").classList.toggle("on", !!a.playing);
+        document.getElementById("playA").textContent = a.playing ? "PAUSE" : "PLAY";
+      }
+      if (b) {
+        document.getElementById("titleB").textContent = b.name || "Empty";
+        document.getElementById("metaB").textContent = `${Number(b.bpm || 128).toFixed(1)} BPM · ${b.key || "—"}`;
+        document.getElementById("playB").classList.toggle("on", !!b.playing);
+        document.getElementById("playB").textContent = b.playing ? "PAUSE" : "PLAY";
+      }
+      const xf = document.getElementById("xf");
+      if (document.activeElement !== xf && typeof st.crossfader === "number") {
+        xf.value = String(st.crossfader);
+      }
+      const mv = document.getElementById("masterVol");
+      if (document.activeElement !== mv && typeof st.masterVolume === "number") {
+        mv.value = String(st.masterVolume);
+        document.getElementById("masterVolPct").textContent = Math.round(st.masterVolume * 100) + "%";
+      }
+      const list = document.getElementById("trackList");
+      if (Array.isArray(st.tracks) && st.tracks.length) {
+        list.innerHTML = st.tracks.map((t, i) => `
+          <div class="track-row">
+            <div><div class="title">${esc(t.name)}</div><div class="sub">${esc(t.artist)} · ${Number(t.bpm || 128).toFixed(1)} BPM</div></div>
+            <button type="button" onclick="send('load', { deck: 0, index: ${i} })">Deck A</button>
+            <button type="button" onclick="send('load', { deck: 1, index: ${i} })">Deck B</button>
+          </div>
+        `).join("");
+      }
+    }
+
+    const ev = new EventSource("/api/remote/events?role=remote");
+    ev.onmessage = (e) => applyState(JSON.parse(e.data));
+    ev.onerror = () => { document.getElementById("linkStatus").textContent = "Reconnecting…"; };
+    ev.onopen = () => { document.getElementById("linkStatus").textContent = "Live Sync"; };
+  </script>
+</body>
+</html>

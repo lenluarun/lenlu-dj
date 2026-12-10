@@ -1,21 +1,598 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lenlu DJ · DeckPro</title><link rel="stylesheet" href="deckpro-tokens.css"><link rel="stylesheet" href="style.css"></head><body>
-<header><button id="brand" aria-label="About Lenlu DJ"><i class="signal" aria-hidden="true">▂▅█▆▃</i> Lenlu <b>DJ</b></button>
-<nav id="workspaceNav" aria-label="Workspace"></nav><div class="utilities"><button id="audioOpen" hidden>♧ Audio output</button><button id="rec">● Record</button><time id="clock"></time></div></header>
-<main><div id="overview" aria-label="Scrolling deck waveforms"></div>
-<section id="desk" aria-label="Performance decks"><div id="decks"></div><aside id="mixer"><div class="sectionbar"><strong>Channel mixer</strong><select id="layout" aria-label="Deck layout"></select><select id="deckPage" aria-label="Visible decks" hidden></select></div><div id="strips"></div>
-<div id="cross"><span>A</span><label>Crossfader<input id="xf" type="range" min="-1" max="1" step=".01" value="0"></label><span>B</span></div></aside></section>
-<div id="rack"><section class="panel" id="sampler"><div class="sectionbar"><strong>Sampler</strong><select id="bank" aria-label="Sample bank"></select><button id="sampleSetup">Configure</button></div><div id="samples"></div></section>
-<section class="panel" id="effects"><div class="sectionbar"><strong>Effects</strong><select id="fxTarget" aria-label="Effect target deck"></select></div><div class="fxbody"><span id="fxKnob"></span><label>Echo mix<output id="echoValue"></output></label><span id="fxSwitch"></span></div></section>
-<section class="panel"><div class="sectionbar"><strong>Master output</strong><button id="lineIn" aria-pressed="false">Line in</button><button id="karaokeOpen">Karaoke</button></div><label class="masterline">Level<input id="master" type="range" min="0" max="1" step=".01" value=".75"></label></section></div>
-<section id="browser"><nav class="sources" aria-label="Collection"><strong>Collection</strong><button id="all">All tracks</button><button id="stars">Favorites</button><button id="recent">Play history</button><div class="sectionbar"><strong>Crates</strong><button id="newcrate" aria-label="Create crate">＋</button></div><div id="crates"></div></nav>
-<section class="library"><div class="tools"><h2 id="listTitle">All tracks</h2><div id="trackFilters"></div><input id="search" placeholder="Search tracks" aria-label="Search tracks"><button id="import">＋ Import</button><input type="file" multiple accept="audio/*,.flac,.opus,.aiff,.m4a" hidden id="files"></div>
-<div class="tablehead"><span>★</span><span>Title</span><span>BPM</span><span>Duration</span><span>Deck / queue</span></div><div id="tracks"></div></section>
-<details id="queuePanel" open><summary>Playback queue</summary><ol id="queueList"></ol><output id="queueTime"></output><div class="queueActions"><span id="queueAction"></span><button id="queueStart" hidden>Play queue</button><button id="queueStop">Stop</button></div></details></section></main>
-<footer><span class="statuslamp"></span><div id="notice" role="status">Ready to mix</div><span id="engineStatus">Web Audio</span><span id="screenSwitch"></span></footer>
-<dialog id="sampleDialog"><h2>Sampler settings</h2><label>Trigger mode<select id="sampleMode" hidden><option>One shot</option><option>Stutter</option><option>Loop</option></select></label><div id="modeRadio"></div><button id="newBank">Add bank</button><button id="newSlot">Add pad</button><p>Click an empty pad to import audio. Shift-click a pad to replace it.</p><button onclick="this.closest('dialog').close()">Close</button></dialog>
-<input type="file" hidden id="sampleFile" accept="audio/*">
-<dialog id="karaoke"><h2>Karaoke</h2><p id="lyricLine" aria-live="off"></p>
-<form id="singerForm"><label>Singer <input id="singer" required></label><label>Track <select id="karaokeTrack"></select></label><label>Venue <input id="venue"></label><label>Song key <input id="songKey" size="5"></label><label>Timed lyrics <input id="lyricFile" type="file" accept=".lrc,text/plain"></label><button>Add singer</button></form>
-<p id="onStage"></p><ol id="singers"></ol><button id="nextSinger">Start next singer on A</button><button id="lyricScreen">Fullscreen</button><button id="karaokeClose">Close</button></dialog><dialog id="about"><div id="gallery" aria-label="Lenlu artwork gallery"></div><h2>Lenlu DJ</h2><p>A digital product of Lenlu Groups.</p><button onclick="about.close()">Close</button></dialog><dialog id="crateDialog"><form method="dialog"><label>Crate name <input id="crateName" required maxlength="60"></label><button value="ok">Create</button><button formnovalidate value="cancel">Cancel</button></form></dialog><dialog id="audioSettings"><h2>Native deck output</h2><label>Device <select id="device"></select></label><label>Master <select id="masterPair"></select></label><label>Headphones <select id="phonesPair"></select></label><label>Rate <select id="deviceRate"></select></label><label>Buffer (frames) <select id="deviceBlock"><option>64</option><option>128</option><option selected>256</option><option>512</option><option>1024</option></select></label><p id="routeInfo"></p><p>Applying stops and reloads decks. Web Audio enables browser effects and recording.</p><button id="webAudio" disabled>Use Web Audio</button><button id="applyAudio">Use native output</button><button onclick="this.closest('dialog').close()">Close</button></dialog><script src="deckpro-controls.js"></script><script src="native.js"></script><script src="dj.js"></script><script src="console.js"></script><script src="karaoke.js"></script><script src="deckpro.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase · Lenlu DJ</title>
+  <meta name="description" content="Phase DJ dual-deck performance console with RGB beat-synced waveforms, Slip mode, Loop Roll, Multi-FX, Stems, Ad-Free YouTube Deck, Customizable Layout, Editable Shortcuts, Network QR Remote, and Settings.">
+  <meta property="og:title" content="Phase · Lenlu DJ">
+  <meta property="og:description" content="Phase DJ dual-deck performance console with RGB beat-synced waveforms, Slip mode, Loop Roll, Multi-FX, Stems, Ad-Free YouTube Deck, Customizable Layout, Editable Shortcuts, Network QR Remote, and Settings.">
+  <link rel="icon" href="/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="deckpro-tokens.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="phase" data-skin="Phase Dark" data-page="Decks" data-layout-order="standard">
+    <header class="toolbar">
+      <div class="toolbar-left">
+        <button id="brand" class="phase-brand" type="button" aria-label="Lenlu Groups & About Phase DJ">
+          <img src="/icon.png" class="lenlu-icon" alt="Lenlu">
+          <span class="phase-glyph" aria-hidden="true">
+            <svg width="18" height="12" viewBox="0 0 24 16" fill="none">
+              <path d="M2 8C4.5 2 8.5 2 11 8C13.5 14 17.5 14 20 8C20.8 6 21.5 5 22 4.5" stroke="#25E5FE" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <span class="phase-name">Phase</span>
+        </button>
+        <time id="hdrClock" class="hdr-clock" aria-label="Clock">00:00:00</time>
+      </div>
+
+      <div class="toolbar-center">
+        <nav id="workspaceNav" aria-label="Workspace page switcher"></nav>
+      </div>
+
+      <div class="toolbar-right">
+        <button id="samplerOpen" class="tool-btn" type="button" title="8-Pad Live Sampler">Pads</button>
+        <button id="karaokeOpen" class="tool-btn" type="button" title="Video Mixing & Karaoke Stage">Video</button>
+        <button id="micBtn" class="tool-btn" type="button" aria-pressed="false" title="Toggle Microphone Talkover (auto-ducks decks)">Mic</button>
+        <button id="automixBtn" class="tool-btn" type="button" aria-pressed="false" title="Toggle Smart Automix">Auto</button>
+        <button id="remoteOpen" class="tool-btn" type="button" title="Network Remote QR Code">QR</button>
+        <button id="keymapOpen" class="tool-btn" type="button" title="Customize Keyboard DJ Shortcuts (?)">Keys</button>
+        <button id="settingsOpen" class="tool-btn" type="button" title="All Phase DJ Settings">Setup</button>
+        <button id="audioOpen" class="tool-btn" type="button" hidden>Audio</button>
+        <button id="rec" class="rec-btn" type="button" aria-pressed="false" title="Toggle mix recording">
+          <span class="rec-dot" aria-hidden="true"></span>
+          <time id="recTimer">00:00:00</time>
+        </button>
+      </div>
+    </header>
+
+    <section class="waveforms" id="overview" aria-label="Scrolling beat waveforms"></section>
+
+    <section class="performance" id="desk" aria-label="Performance decks and mixer">
+      <aside class="mixer" id="mixer" aria-label="Channel mixer">
+        <div class="mixer-top">
+          <div class="eq-col" id="eqColA" aria-label="Deck A EQ"></div>
+          <div class="meter-bay" aria-label="Stereo level meter">
+            <div class="meter-heads"><span>L</span><span>R</span></div>
+            <div class="meter-body">
+              <div class="meter-col" id="meterL"></div>
+              <div class="meter-scale" aria-hidden="true">
+                <span>+6</span><span>+3</span><span>0</span><span>-3</span><span>-6</span><span>-12</span><span>-18</span><span>-24</span>
+              </div>
+              <div class="meter-col" id="meterR"></div>
+            </div>
+          </div>
+          <div class="eq-col" id="eqColB" aria-label="Deck B EQ"></div>
+        </div>
+
+        <div class="mixer-strip-bar">
+          <div class="ch-tools" id="chToolsA">
+            <button type="button" class="pfl-btn" id="pflA" aria-pressed="false" title="Deck A Headphone Cue (PFL)">PFL</button>
+          </div>
+          <div class="ch-tools" id="chToolsB">
+            <button type="button" class="pfl-btn" id="pflB" aria-pressed="false" title="Deck B Headphone Cue (PFL)">PFL</button>
+          </div>
+        </div>
+
+        <div class="mixer-faders">
+          <div class="vfader-slot">
+            <div class="vfader-ticks" aria-hidden="true">
+              <span>+6</span><span>0</span><span>-6</span><span>-12</span><span>-18</span><span>-24</span>
+            </div>
+            <div id="faderA" class="fader v" data-label="Channel A level" data-default="0.82" data-value="0.82"></div>
+          </div>
+          <div class="vfader-slot">
+            <div id="faderB" class="fader v" data-label="Channel B level" data-default="0.82" data-value="0.82"></div>
+            <div class="vfader-ticks right" aria-hidden="true">
+              <span>+6</span><span>0</span><span>-6</span><span>-12</span><span>-18</span><span>-24</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="master-vol-row" aria-label="Master Volume Control">
+          <button type="button" id="masterVolReset" class="master-vol-label" title="Click or double-click to reset Master Volume to 85%">MASTER</button>
+          <input id="master" type="range" min="0" max="1" step="0.01" value="0.85" aria-label="Master Volume">
+          <span id="masterVolVal" class="master-vol-val">85%</span>
+        </div>
+
+        <div class="mute-fade-bar" aria-label="Master Mute and Fade controls">
+          <button type="button" id="btnInstantMute" class="mf-btn mf-mute" title="Instant Mute (0 ms)">Mute</button>
+          <button type="button" id="btnFadeOutMute" class="mf-btn mf-mute" title="Fade Out to Mute">Fade -</button>
+          <button type="button" id="btnFadeInUnmute" class="mf-btn mf-unmute" title="Fade In to Active Level">Fade +</button>
+          <button type="button" id="btnInstantUnmute" class="mf-btn mf-unmute" title="Instant Unmute (0 ms)">Unmute</button>
+        </div>
+
+        <div class="mixer-cross">
+          <span>A</span>
+          <div id="crossfader" class="fader h" data-label="Deck A to Deck B crossfade" data-default="0.5" data-value="0.5"></div>
+          <span>B</span>
+        </div>
+      </aside>
+    </section>
+
+    <section class="library" id="librarySection" aria-label="Track library">
+      <div class="carousel-panel" id="coverCarousel" aria-label="Swipe cover flow or drag covers up to load Deck A or B">
+        <div id="coverCarouselStage"></div>
+        <div class="carousel-deck-bar">
+          <img id="carouselCoverThumb" class="carousel-cover-thumb" src="/icon.png" alt="Selected track cover" draggable="true" title="Drag cover onto Deck A or Deck B">
+          <div class="carousel-track-meta">
+            <span id="carouselTitle">Night Transit</span>
+            <span id="carouselSub">Mira Vale · 128.0 BPM</span>
+          </div>
+          <div class="carousel-deck-actions">
+            <select id="sliderTargetOpt" class="slider-opt-sel" aria-label="Song slider deck option" title="Slider load mode">
+              <option value="choose">A / B</option>
+              <option value="playA">▶ A</option>
+              <option value="playB">▶ B</option>
+              <option value="auto">Auto</option>
+            </select>
+            <button type="button" id="carouselLoadA" class="c-load-a">Deck A</button>
+            <button type="button" id="carouselLoadB" class="c-load-b">Deck B</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="browser-panel">
+        <div class="browser-bar">
+          <div id="trackFilters" aria-label="Genre filter"></div>
+          <div class="browser-actions">
+            <input id="search" type="search" placeholder="Search tracks..." aria-label="Search tracks">
+            <button id="ytQuickOpen" class="import-btn yt-pill-btn" type="button" title="Ad-Free YouTube Loader">+ YT</button>
+            <button id="import" class="import-btn" type="button" title="Import local audio files">+ Add</button>
+            <input type="file" multiple accept="audio/*,.flac,.opus,.aiff,.m4a" hidden id="files">
+          </div>
+        </div>
+        <div class="tracks">
+          <div class="table-head">
+            <span>ART</span>
+            <span>★</span>
+            <button type="button" class="sort-btn" data-sort="name">TITLE</button>
+            <button type="button" class="sort-btn" data-sort="artist">ARTIST</button>
+            <button type="button" class="sort-btn num" data-sort="bpm">BPM</button>
+            <button type="button" class="sort-btn num" data-sort="key">KEY</button>
+            <span class="load-col">DECK</span>
+          </div>
+          <div id="tracks"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Page: Ad-Free YouTube Deck Player -->
+    <section class="workspace-page" id="youtubePage" hidden aria-label="Ad-Free YouTube Deck Player">
+      <div class="page-head-bar">
+        <div>
+          <h2>Ad-Free YouTube Decks</h2>
+          <p>Paste any YouTube link to play without ads, synced with crossfader and master mutes.</p>
+        </div>
+        <div class="yt-input-bar">
+          <input id="ytUrlInput" type="url" placeholder="Paste YouTube URL or ID..." aria-label="YouTube URL">
+          <select id="ytTargetSelect" aria-label="Target deck">
+            <option value="0">Deck A</option>
+            <option value="1">Deck B</option>
+            <option value="queue">Library</option>
+          </select>
+          <button type="button" id="ytLoadBtn" class="primary-yt-btn">Load</button>
+        </div>
+      </div>
+      <div class="yt-grid">
+        <div class="yt-deck-cards">
+          <div class="yt-deck-slot" data-yt-deck="0">
+            <div class="yt-slot-head">
+              <span class="deck-badge-sm a">DECK A · YT</span>
+              <span id="ytDeckATitle" class="yt-slot-title">Empty</span>
+              <div class="yt-slot-btns">
+                <button type="button" id="ytPlayA">Play</button>
+                <button type="button" id="ytClearA">Clear</button>
+              </div>
+            </div>
+            <div class="yt-player-frame" id="ytFrameHostA">
+              <div class="yt-empty">Load a YouTube link onto Deck A for ad-free playback.</div>
+            </div>
+          </div>
+          <div class="yt-deck-slot" data-yt-deck="1">
+            <div class="yt-slot-head">
+              <span class="deck-badge-sm b">DECK B · YT</span>
+              <span id="ytDeckBTitle" class="yt-slot-title">Empty</span>
+              <div class="yt-slot-btns">
+                <button type="button" id="ytPlayB">Play</button>
+                <button type="button" id="ytClearB">Clear</button>
+              </div>
+            </div>
+            <div class="yt-player-frame" id="ytFrameHostB">
+              <div class="yt-empty">Load a YouTube link onto Deck B for ad-free playback.</div>
+            </div>
+          </div>
+        </div>
+        <aside class="yt-queue-panel">
+          <div class="yt-queue-head">
+            <strong>YouTube Mix Queue &amp; Quick Links</strong>
+            <span id="ytStatusText">Ready</span>
+          </div>
+          <div id="ytSavedList" class="yt-saved-list"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Page: FX & Live Sampler Studio -->
+    <section class="workspace-page" id="fxStudioPage" hidden aria-label="FX and Live Sampler Studio">
+      <div class="page-head-bar">
+        <div>
+          <h2>FX &amp; Stem Studio</h2>
+          <p>XY Filter/Echo pads, live stem mute buttons, and 8-pad sampler.</p>
+        </div>
+        <button type="button" id="fxResetAllBtn" class="import-btn" title="Reset All FX & Stems">Reset</button>
+      </div>
+      <div class="fx-studio-grid">
+        <div class="xy-card" data-xy-deck="0">
+          <div class="xy-head">
+            <strong style="color:var(--a)">Deck A · XY Pad</strong>
+            <span id="xyReadoutA">Neutral · FX 0%</span>
+          </div>
+          <div class="xy-surface" id="xyPadA" title="Drag X for Filter Sweep, Y for FX Wetness · Double-click to reset">
+            <span class="xy-crosshair" id="xyDotA"></span>
+            <span class="xy-axis-x">LPF ◄ Filter ► HPF</span>
+            <span class="xy-axis-y">FX Wet</span>
+          </div>
+          <div class="studio-fx-toggles" id="fxMatrixA"></div>
+          <div class="stem-matrix" id="stemMatrixA"></div>
+        </div>
+
+        <div class="xy-card" data-xy-deck="1">
+          <div class="xy-head">
+            <strong style="color:var(--b)">Deck B · XY Pad</strong>
+            <span id="xyReadoutB">Neutral · FX 0%</span>
+          </div>
+          <div class="xy-surface" id="xyPadB" title="Drag X for Filter Sweep, Y for FX Wetness · Double-click to reset">
+            <span class="xy-crosshair" id="xyDotB"></span>
+            <span class="xy-axis-x">LPF ◄ Filter ► HPF</span>
+            <span class="xy-axis-y">FX Wet</span>
+          </div>
+          <div class="studio-fx-toggles" id="fxMatrixB"></div>
+          <div class="stem-matrix" id="stemMatrixB"></div>
+        </div>
+
+        <div class="xy-card studio-sampler-card">
+          <div class="xy-head">
+            <strong>Quick Sampler</strong>
+            <div style="display:flex;gap:6px;align-items:center">
+              <select id="studioSamplerBank" class="slider-opt-sel" aria-label="Quick Sampler Bank">
+                <option value="club">Club</option>
+                <option value="perc">Percussion</option>
+                <option value="fx">Risers &amp; FX</option>
+              </select>
+              <button type="button" id="studioSamplerStop" class="mini-chip-btn" title="Stop all playing samples">Stop</button>
+            </div>
+          </div>
+          <div id="studioSamplerHost" class="studio-sampler-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Page: Customizable Layout Studio -->
+    <section class="workspace-page" id="layoutPage" hidden aria-label="Customizable Layout Studio">
+      <div class="page-head-bar">
+        <div>
+          <h2>Console Layout</h2>
+          <p>Customize deck placement, visible panels, platter sizing, text scale, and skins.</p>
+        </div>
+        <button type="button" id="layoutResetBtn" class="import-btn" title="Reset Default Layout">Reset</button>
+      </div>
+      <div class="layout-studio-grid">
+        <div class="layout-card">
+          <h3>1. Deck Order</h3>
+          <div class="layout-btn-group" id="layoutOrderBtns">
+            <button type="button" data-order="standard">A · Mix · B</button>
+            <button type="button" data-order="reverse">B · Mix · A</button>
+            <button type="button" data-order="mixer-left">Mix · A · B</button>
+            <button type="button" data-order="mixer-right">A · B · Mix</button>
+          </div>
+          <h3>2. Density Preset</h3>
+          <div class="layout-btn-group" id="layoutPresetBtns">
+            <button type="button" data-preset="pro">Pro</button>
+            <button type="button" data-preset="minimal">Minimal</button>
+            <button type="button" data-preset="waves">Waves</button>
+            <button type="button" data-preset="crate">Crate</button>
+          </div>
+        </div>
+
+        <div class="layout-card">
+          <h3>3. Visible Modules &amp; Artwork</h3>
+          <label class="layout-toggle"><input type="checkbox" id="layShowWaveforms" checked><span>Show Top Dual Scrolling Waveforms</span></label>
+          <label class="layout-toggle"><input type="checkbox" id="layShowCarousel" checked><span>Show 3D Song Cover Slider</span></label>
+          <label class="layout-toggle"><input type="checkbox" id="layShowPlatterArt" checked><span>Display Song Cover Art Inside Platter Disc</span></label>
+          <label class="layout-toggle"><input type="checkbox" id="layShowRowArt" checked><span>Display Album Thumbnails in Track List</span></label>
+          <label class="layout-toggle"><input type="checkbox" id="layShowTelemetry" checked><span>Show Deck Pitch &amp; Live Spectrum Strip</span></label>
+        </div>
+
+        <div class="layout-card">
+          <h3>4. Theme, Platter Size &amp; Typography Scale</h3>
+          <label class="layout-select-row">
+            <span>Console Color Skin</span>
+            <select id="laySkinSelect">
+              <option value="Phase Dark">Phase Dark</option>
+              <option value="Obsidian Gold">Obsidian Gold</option>
+              <option value="Cyan Studio">Cyan Studio</option>
+              <option value="Neon Club">Neon Club</option>
+              <option value="High Contrast">High Contrast</option>
+            </select>
+          </label>
+          <label class="layout-select-row">
+            <span>Platter Size</span>
+            <select id="layPlatterSize">
+              <option value="compact">Compact (220px)</option>
+              <option value="standard" selected>Standard (268px)</option>
+              <option value="large">Large (310px)</option>
+            </select>
+          </label>
+          <label class="layout-select-row">
+            <span>Interface Text Scale</span>
+            <select id="layFontScale">
+              <option value="0.92">Compact (92%)</option>
+              <option value="1" selected>Standard (100%)</option>
+              <option value="1.08">Large Readable (108%)</option>
+            </select>
+          </label>
+          <label class="layout-select-row">
+            <span>Waveform Height</span>
+            <select id="layWaveSize">
+              <option value="compact">Compact</option>
+              <option value="standard" selected>Standard</option>
+              <option value="tall">Tall Scope</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- Page: Complete User Manual -->
+    <section class="workspace-page" id="manualPage" hidden aria-label="Phase DJ Complete User Manual">
+      <div class="page-head-bar">
+        <div>
+          <h2>Phase · Lenlu DJ — User Manual</h2>
+          <p id="manualMatchCount">13 chapters · Complete Reference</p>
+        </div>
+        <div class="manual-head-actions">
+          <input id="manualSearch" type="search" placeholder="Search manual (e.g. master, slip, cues, youtube)..." aria-label="Search user manual">
+          <button type="button" class="import-btn" data-manual-jump="quickstart">Quick Start</button>
+          <button type="button" class="import-btn" data-manual-jump="mixer">Mixer &amp; Master</button>
+          <button type="button" class="import-btn" data-manual-jump="remote-keys">Shortcuts</button>
+        </div>
+      </div>
+      <div class="manual-shell">
+        <aside id="manualToc" class="manual-toc" aria-label="Manual chapters"></aside>
+        <div id="manualBody" class="manual-body"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Floating Drag-to-Deck Ghost -->
+  <div id="dragGhost" class="drag-ghost" hidden>
+    <img id="dragGhostImg" src="/icon.png" alt="">
+    <span id="dragGhostTitle">Drop onto Deck A or Deck B</span>
+  </div>
+
+  <!-- Background status & native/modal helpers kept outside .phase -->
+  <div id="notice" role="status" class="sr-only" aria-live="polite">Ready</div>
+  <input id="xf" type="range" min="-1" max="1" step=".01" value="0" hidden>
+  <select id="layout" hidden><option value="2" selected>2</option></select>
+  <select id="deckPage" hidden><option value="0" selected>0</option></select>
+
+  <!-- Network Remote QR Modal -->
+  <dialog id="remoteDialog" class="phase-dialog phase-dialog-md">
+    <div class="dlg-head">
+      <div class="dlg-brand">
+        <img src="/icon.png" alt="Lenlu">
+        <div>
+          <h2>Network Remote · QR Sync</h2>
+          <p class="dlg-sub">Scan on mobile or open in another tab to control decks, faders &amp; mutes live.</p>
+        </div>
+      </div>
+      <button type="button" class="dlg-close" onclick="this.closest('dialog').close()">Close</button>
+    </div>
+    <div class="remote-modal-body">
+      <div id="qrHost" class="qr-box"></div>
+      <div class="remote-info">
+        <label class="dlg-field">
+          <span>Remote URL</span>
+          <input id="remoteUrlInput" type="text" readonly>
+        </label>
+        <div class="remote-actions">
+          <a id="openRemoteLink" href="/remote" target="_blank" rel="noopener noreferrer" class="primary-link-btn">Open Remote</a>
+          <button type="button" id="copyRemoteUrl" title="Copy remote URL">Copy</button>
+        </div>
+        <div class="remote-status-box">
+          <strong>Bridge Status</strong>
+          <span id="remoteBridgeStatus">Listening on /api/remote/events</span>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Editable Keyboard Shortcuts Modal (Unique-Key Enforced) -->
+  <dialog id="keymapDialog" class="phase-dialog phase-dialog-lg">
+    <div class="dlg-head">
+      <div class="dlg-brand">
+        <img src="/icon.png" alt="Lenlu">
+        <div>
+          <h2>Keyboard Shortcuts</h2>
+          <p class="dlg-sub">Click a badge and press a new key. Duplicate keys are blocked.</p>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button type="button" id="keymapResetBtn" title="Reset Default Keys">Reset</button>
+        <button type="button" class="dlg-close" onclick="this.closest('dialog').close()">Close</button>
+      </div>
+    </div>
+    <div id="keymapWarn" class="keymap-warn" hidden></div>
+    <div id="keymapEditorGrid" class="keymap-editor-grid"></div>
+  </dialog>
+
+  <!-- Sampler Modal -->
+  <dialog id="samplerDialog" class="phase-dialog phase-dialog-lg">
+    <div class="dlg-head">
+      <div class="dlg-brand">
+        <img src="/icon.png" alt="Lenlu">
+        <div>
+          <h2>8-Pad Sampler</h2>
+          <p class="dlg-sub">Click to trigger pads, or Shift-click to load custom audio.</p>
+        </div>
+      </div>
+      <button type="button" class="dlg-close" onclick="this.closest('dialog').close()">Close</button>
+    </div>
+    <div class="sampler-controls-row">
+      <label>Bank
+        <select id="samplerBankSelect">
+          <option value="club">Club</option>
+          <option value="perc">Percussion</option>
+          <option value="fx">Risers &amp; FX</option>
+        </select>
+      </label>
+      <label>Mode
+        <select id="samplerTriggerSelect">
+          <option value="on/off">Toggle</option>
+          <option value="hold">Hold</option>
+          <option value="stutter">Stutter</option>
+          <option value="unmute">Unmute</option>
+        </select>
+      </label>
+      <label class="chk-inline"><input type="checkbox" id="samplerLoopToggle"> Loop</label>
+      <button type="button" id="samplerStopAll" title="Stop all pads">Stop</button>
+    </div>
+    <div id="samplerPadsGrid" class="sampler-pads-grid"></div>
+    <input type="file" id="samplerFileInput" accept="audio/*" hidden>
+  </dialog>
+
+  <!-- Video Mixing & Karaoke Stage Modal -->
+  <dialog id="karaoke" class="phase-dialog phase-dialog-xl">
+    <div class="dlg-head">
+      <div class="dlg-brand">
+        <img src="/icon.png" alt="Lenlu">
+        <div>
+          <h2>Video Mixing &amp; Karaoke Stage</h2>
+          <p class="dlg-sub">Live dual-deck audio-reactive video mixer, Lenlu watermark, and timed .lrc karaoke stage.</p>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button id="lyricScreen" type="button" title="Fullscreen">Full</button>
+        <button id="karaokeClose" type="button" class="dlg-close">Close</button>
+      </div>
+    </div>
+    <div class="vk-layout">
+      <div class="vk-stage">
+        <canvas id="videoMixCanvas" width="760" height="360"></canvas>
+        <div class="vk-overlay-lyric" id="lyricLine" aria-live="off">Load a karaoke singer or play decks for live visuals</div>
+      </div>
+      <div class="vk-side">
+        <div class="vk-controls">
+          <label>Transition
+            <select id="videoTransitionSel">
+              <option>Fade</option><option>Wipe</option><option>Zoom</option><option>Pulse</option>
+            </select>
+          </label>
+          <label>Video FX
+            <select id="videoFxSel">
+              <option>Spectrum</option><option>Tunnel</option><option>Kaleido</option><option>None</option>
+            </select>
+          </label>
+          <label>Crossfader
+            <input id="videoXfRange" type="range" min="0" max="1" step="0.01" value="0.5">
+          </label>
+          <label class="chk-inline"><input type="checkbox" id="videoLogoCheck" checked> Lenlu Watermark</label>
+        </div>
+        <form id="singerForm" class="vk-form">
+          <strong>Karaoke Queue</strong>
+          <input id="singer" placeholder="Singer name" required>
+          <select id="karaokeTrack" aria-label="Karaoke track"></select>
+          <div class="vk-row-2">
+            <input id="venue" placeholder="Venue">
+            <input id="songKey" placeholder="Key" size="6">
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;justify-content:space-between">
+            <label class="file-lbl" style="flex:1;min-width:0">.LRC Lyrics <input id="lyricFile" type="file" accept=".lrc,text/plain"></label>
+            <button type="button" id="karaokeDemoLrc" title="Load built-in demo synced .LRC lyrics">Demo .LRC</button>
+          </div>
+          <button type="submit">Add to Queue</button>
+        </form>
+        <p id="onStage" class="vk-onstage"></p>
+        <ol id="singers" class="vk-singers"></ol>
+        <button id="nextSinger" type="button" title="Start Next Singer on Deck A">Next Singer</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Full Settings Studio Modal -->
+  <dialog id="settingsDialog" class="phase-dialog phase-dialog-xl">
+    <div class="dlg-head">
+      <div class="dlg-brand">
+        <img src="/icon.png" alt="Lenlu">
+        <div>
+          <h2>Phase · Settings</h2>
+          <p class="dlg-sub">Transport, smart aids, waveforms, audio, karaoke, controllers, and remote.</p>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input id="settingsSearch" type="search" placeholder="Filter settings..." class="settings-search">
+        <button type="button" id="settingsOpenManualBtn" title="Open User Manual">Manual</button>
+        <button type="button" id="settingsResetBtn" title="Reset All Settings to Defaults">Reset</button>
+        <button type="button" class="dlg-close" onclick="this.closest('dialog').close()">Close</button>
+      </div>
+    </div>
+    <div class="settings-shell">
+      <nav id="settingsTabs" class="settings-tabs" aria-label="Settings categories"></nav>
+      <div id="settingsBody" class="settings-body"></div>
+    </div>
+  </dialog>
+
+  <!-- About Modal -->
+  <dialog id="about" class="phase-dialog phase-dialog-lg">
+    <div class="dlg-head">
+      <div class="dlg-brand">
+        <img src="/icon.png" alt="Phase">
+        <div>
+          <h2>Phase · Lenlu DJ</h2>
+          <p class="dlg-sub">Precision Web Audio mixing, waveforms, stems, YouTube deck &amp; visual console.</p>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button type="button" id="aboutOpenManualBtn" class="primary-link-btn">Open User Manual</button>
+        <button type="button" class="dlg-close" onclick="this.closest('dialog').close()">Close</button>
+      </div>
+    </div>
+    <div class="about-grid">
+      <div id="outlineHost" style="height:230px;border:1px solid #383a3b;border-radius:6px;overflow:hidden"></div>
+      <div id="morphHost" style="height:230px;border:1px solid #383a3b;border-radius:6px;overflow:hidden"></div>
+    </div>
+  </dialog>
+
+  <dialog id="audioSettings" class="phase-dialog">
+    <h2>Native Output</h2>
+    <label>Device <select id="device"></select></label>
+    <label>Master <select id="masterPair"></select></label>
+    <label>Headphones <select id="phonesPair"></select></label>
+    <label>Rate <select id="deviceRate"></select></label>
+    <label>Buffer
+      <select id="deviceBlock">
+        <option>64</option><option>128</option><option selected>256</option><option>512</option><option>1024</option>
+      </select>
+    </label>
+    <p id="routeInfo"></p>
+    <button id="webAudio" disabled>Web Audio</button>
+    <button id="applyAudio">Native</button>
+    <button onclick="this.closest('dialog').close()">Close</button>
+  </dialog>
+
+  <script src="phase-core.js"></script>
+  <script src="settings-schema.js"></script>
+  <script src="deckpro-controls.js"></script>
+  <script src="native.js"></script>
+  <script src="dj.js"></script>
+  <script src="console.js"></script>
+  <script src="karaoke.js"></script>
+  <script src="manual.js"></script>
+  <script src="deckpro.js"></script>
+</body>
+</html>

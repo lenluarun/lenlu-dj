@@ -1,0 +1,4155 @@
+/* eslint-disable */
+// QR Code Assemble — Originkit
+
+// Delivered by Originkit · stack: nextjs
+"use client";
+
+const RenderTarget = {
+  current: () => "preview",
+  hasRestrictions: () => false,
+  canvas: "canvas",
+  export: "export",
+  preview: "preview",
+  thumbnail: "thumbnail",
+};
+
+// Delivered by Originkit · stack: framer
+// Paste into a Framer code component. Property controls included.
+import * as React from "react"
+import { useEffect, useMemo, useRef } from "react"
+/** Tuning values. Stripped at publish; the tuned values are baked in here. */
+const ADVANCED_DEFAULTS = {
+    hover: 50,
+    grain: 0,
+    vignette: 0,
+    fanBuildMs: 1000,
+    dustBuildMs: 1100,
+    holdMs: 1800,
+    gapMs: 450,
+    stagger: 40,
+    jitterMs: 40,
+    landPower: 3,
+    seedOffset: 20,
+    fanWidth: 100,
+    fanHeight: 60,
+    bow: 35,
+    barLength: 250,
+    barWidth: 50,
+    trailColor: "#6E6E6E",
+    trailOpacity: 40,
+    trailWidth: 1,
+    particles: 14,
+    particleSize: 2,
+    particleColor: "#9A9A9A",
+    particleOpacity: 70,
+    dustWidth: 105,
+    dustHeight: 110,
+    dustJitter: 50,
+    pointerPush: 40,
+    buttonSize: 15,
+    buttonGap: 33,
+    buttonRadius: 25,
+    buttonFill: "#121212",
+    buttonBorder: "#2C2C2C",
+    glyphColor: "#E5E5E5",
+    lift: 0,
+    seed: 7,
+}
+
+// ── moved controls (builder) ──
+/**
+ * Controls moved in the builder: into Advanced, out of it, or into groups of
+ * their own. The code reads each one where it was first written, so the props
+ * are put back in that shape before anything reads them.
+ */
+const MOVED_CONTROLS: { into: Record<string, string>; out: Record<string, string> } = {"into":{},"out":{"hover":"advanced"}}
+const GROUP_FALLBACKS: Record<string, any> = { advanced: ADVANCED_DEFAULTS }
+function withMovedControls(props: any): any {
+    const out = { ...props }
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.into)) out[k] = props?.[g]?.[k] ?? GROUP_FALLBACKS[g]?.[k]
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.out)) {
+        if (out[k] !== undefined) out[g] = { ...(out[g] ?? {}), [k]: out[k] }
+    }
+    return out
+}
+// ── /moved controls ──
+
+// ── QR encoder (byte mode, error correction M, versions 1–10) ──
+const ECC_M = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26]
+const BLOCKS_M = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5]
+
+function rawModules(v: number) {
+    let r = (16 * v + 128) * v + 64
+    if (v >= 2) {
+        const a = Math.floor(v / 7) + 2
+        r -= (25 * a - 10) * a - 55
+        if (v >= 7) r -= 36
+    }
+    return r
+}
+function gfMul(x: number, y: number) {
+    let z = 0
+    for (let i = 7; i >= 0; i--) {
+        z = (z << 1) ^ ((z >>> 7) * 0x11d)
+        z ^= ((y >>> i) & 1) * x
+    }
+    return z
+}
+function rsDivisor(deg: number) {
+    const r: number[] = new Array(deg).fill(0)
+    r[deg - 1] = 1
+    let root = 1
+    for (let i = 0; i < deg; i++) {
+        for (let j = 0; j < deg; j++) {
+            r[j] = gfMul(r[j], root)
+            if (j + 1 < deg) r[j] ^= r[j + 1]
+        }
+        root = gfMul(root, 2)
+    }
+    return r
+}
+function rsRemainder(data: number[], div: number[]) {
+    const r: number[] = div.map(() => 0)
+    for (const b of data) {
+        const f = b ^ (r.shift() as number)
+        r.push(0)
+        for (let i = 0; i < div.length; i++) r[i] ^= gfMul(div[i], f)
+    }
+    return r
+}
+
+const MASKS: ((x: number, y: number) => boolean)[] = [
+    (x, y) => (x + y) % 2 === 0,
+    (x, y) => y % 2 === 0,
+    (x) => x % 3 === 0,
+    (x, y) => (x + y) % 3 === 0,
+    (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0,
+    (x, y) => ((x * y) % 2) + ((x * y) % 3) === 0,
+    (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2 === 0,
+    (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0,
+]
+
+function encodeQR(text: string): { n: number; cells: Uint8Array } {
+    const bytes = Array.from(new TextEncoder().encode(text || " "))
+    const dataCap = (v: number) => (Math.floor(rawModules(v) / 8) - ECC_M[v] * BLOCKS_M[v]) * 8
+    const need = (v: number, len: number) => 4 + (v < 10 ? 8 : 16) + len * 8
+    let ver = 1
+    while (ver < 10 && need(ver, bytes.length) > dataCap(ver)) ver++
+    while (need(ver, bytes.length) > dataCap(ver)) bytes.pop()
+
+    const bits: number[] = []
+    const push = (val: number, len: number) => {
+        for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1)
+    }
+    push(4, 4)
+    push(bytes.length, ver < 10 ? 8 : 16)
+    for (const b of bytes) push(b, 8)
+    const cap = dataCap(ver)
+    push(0, Math.min(4, cap - bits.length))
+    push(0, (8 - (bits.length % 8)) % 8)
+    for (let pad = 0xec; bits.length < cap; pad ^= 0xec ^ 0x11) push(pad, 8)
+    const data: number[] = []
+    for (let i = 0; i < bits.length; i += 8) {
+        let b = 0
+        for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j]
+        data.push(b)
+    }
+
+    const nb = BLOCKS_M[ver]
+    const ecl = ECC_M[ver]
+    const raw = Math.floor(rawModules(ver) / 8)
+    const nShort = nb - (raw % nb)
+    const shortLen = Math.floor(raw / nb)
+    const div = rsDivisor(ecl)
+    const blocks: number[][] = []
+    for (let i = 0, k = 0; i < nb; i++) {
+        const dat = data.slice(k, k + shortLen - ecl + (i < nShort ? 0 : 1))
+        k += dat.length
+        const ecc = rsRemainder(dat, div)
+        if (i < nShort) dat.push(0)
+        blocks.push(dat.concat(ecc))
+    }
+    const words: number[] = []
+    for (let i = 0; i < blocks[0].length; i++)
+        for (let j = 0; j < blocks.length; j++)
+            if (i !== shortLen - ecl || j >= nShort) words.push(blocks[j][i])
+
+    const n = ver * 4 + 17
+    const mod = new Uint8Array(n * n)
+    const fn = new Uint8Array(n * n)
+    const set = (x: number, y: number, d: boolean) => {
+        mod[y * n + x] = d ? 1 : 0
+        fn[y * n + x] = 1
+    }
+    for (let i = 0; i < n; i++) {
+        set(6, i, i % 2 === 0)
+        set(i, 6, i % 2 === 0)
+    }
+    const finder = (cx: number, cy: number) => {
+        for (let dy = -4; dy <= 4; dy++)
+            for (let dx = -4; dx <= 4; dx++) {
+                const d = Math.max(Math.abs(dx), Math.abs(dy))
+                const x = cx + dx
+                const y = cy + dy
+                if (x >= 0 && x < n && y >= 0 && y < n) set(x, y, d !== 2 && d !== 4)
+            }
+    }
+    finder(3, 3)
+    finder(n - 4, 3)
+    finder(3, n - 4)
+    if (ver > 1) {
+        const na = Math.floor(ver / 7) + 2
+        const step = Math.ceil((ver * 4 + 4) / (na * 2 - 2)) * 2
+        const pos = [6]
+        for (let p = n - 7; pos.length < na; p -= step) pos.splice(1, 0, p)
+        for (let i = 0; i < na; i++)
+            for (let j = 0; j < na; j++) {
+                if ((i === 0 && j === 0) || (i === 0 && j === na - 1) || (i === na - 1 && j === 0)) continue
+                for (let dy = -2; dy <= 2; dy++)
+                    for (let dx = -2; dx <= 2; dx++)
+                        set(pos[i] + dx, pos[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1)
+            }
+    }
+    const writeFormat = (target: Uint8Array, mask: number, mark: boolean) => {
+        const d = (0 << 3) | mask
+        let r = d
+        for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537)
+        const b = ((d << 10) | r) ^ 0x5412
+        const w = (x: number, y: number, i: number) => {
+            target[y * n + x] = (b >>> i) & 1
+            if (mark) fn[y * n + x] = 1
+        }
+        for (let i = 0; i <= 5; i++) w(8, i, i)
+        w(8, 7, 6)
+        w(8, 8, 7)
+        w(7, 8, 8)
+        for (let i = 9; i < 15; i++) w(14 - i, 8, i)
+        for (let i = 0; i < 8; i++) w(n - 1 - i, 8, i)
+        for (let i = 8; i < 15; i++) w(8, n - 15 + i, i)
+        target[(n - 8) * n + 8] = 1
+        if (mark) fn[(n - 8) * n + 8] = 1
+    }
+    writeFormat(mod, 0, true)
+    if (ver >= 7) {
+        let r = ver
+        for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25)
+        const b = (ver << 12) | r
+        for (let i = 0; i < 18; i++) {
+            const bit = ((b >>> i) & 1) === 1
+            const a = n - 11 + (i % 3)
+            const c = Math.floor(i / 3)
+            set(a, c, bit)
+            set(c, a, bit)
+        }
+    }
+    let bi = 0
+    for (let right = n - 1; right >= 1; right -= 2) {
+        if (right === 6) right = 5
+        for (let v = 0; v < n; v++)
+            for (let j = 0; j < 2; j++) {
+                const x = right - j
+                const up = ((right + 1) & 2) === 0
+                const y = up ? n - 1 - v : v
+                if (!fn[y * n + x] && bi < words.length * 8) {
+                    mod[y * n + x] = (words[bi >>> 3] >>> (7 - (bi & 7))) & 1
+                    bi++
+                }
+            }
+    }
+    const penalty = (a: Uint8Array) => {
+        let p = 0
+        let dark = 0
+        for (let y = 0; y < n; y++) {
+            let runX = 1
+            let runY = 1
+            for (let x = 0; x < n; x++) {
+                dark += a[y * n + x]
+                if (x > 0) {
+                    if (a[y * n + x] === a[y * n + x - 1]) runX++
+                    else {
+                        if (runX >= 5) p += runX - 2
+                        runX = 1
+                    }
+                    if (a[x * n + y] === a[(x - 1) * n + y]) runY++
+                    else {
+                        if (runY >= 5) p += runY - 2
+                        runY = 1
+                    }
+                }
+            }
+            if (runX >= 5) p += runX - 2
+            if (runY >= 5) p += runY - 2
+        }
+        for (let y = 0; y < n - 1; y++)
+            for (let x = 0; x < n - 1; x++) {
+                const v = a[y * n + x]
+                if (v === a[y * n + x + 1] && v === a[(y + 1) * n + x] && v === a[(y + 1) * n + x + 1]) p += 3
+            }
+        p += Math.max(0, Math.ceil(Math.abs(dark * 20 - n * n * 10) / (n * n)) - 1) * 10
+        return p
+    }
+    let best = mod
+    let bestScore = Infinity
+    for (let m = 0; m < 8; m++) {
+        const out = mod.slice()
+        for (let y = 0; y < n; y++)
+            for (let x = 0; x < n; x++) if (!fn[y * n + x] && MASKS[m](x, y)) out[y * n + x] ^= 1
+        writeFormat(out, m, false)
+        const sc = penalty(out)
+        if (sc < bestScore) {
+            bestScore = sc
+            best = out
+        }
+    }
+    return { n, cells: best }
+}
+
+// ── helpers ──
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x)
+const smooth = (a: number, b: number, x: number) => {
+    const t = clamp01((x - a) / (b - a))
+    return t * t * (3 - 2 * t)
+}
+function bezier(x1: number, y1: number, x2: number, y2: number) {
+    const cx = 3 * x1
+    const bx = 3 * (x2 - x1) - cx
+    const ax = 1 - cx - bx
+    const cy = 3 * y1
+    const by = 3 * (y2 - y1) - cy
+    const ay = 1 - cy - by
+    const sx = (t: number) => ((ax * t + bx) * t + cx) * t
+    const sy = (t: number) => ((ay * t + by) * t + cy) * t
+    const dx = (t: number) => (3 * ax * t + 2 * bx) * t + cx
+    return (x: number) => {
+        if (x <= 0) return 0
+        if (x >= 1) return 1
+        let t = x
+        for (let i = 0; i < 8; i++) {
+            const e = sx(t) - x
+            const d = dx(t)
+            if (Math.abs(e) < 1e-5 || Math.abs(d) < 1e-6) break
+            t -= e / d
+        }
+        return sy(Math.min(1, Math.max(0, t)))
+    }
+}
+const flyEase = bezier(0.42, 0, 0.22, 1)
+/** Beat between the last module flying home and the rebuild after a click; the loop keeps its own gap. */
+const CLICK_GAP_MS = 120
+/** Most buffer pixels the canvas may hold (4096²): sharp up to about 4× zoom on 1200 × 800, bounded cost. */
+const MAX_BUFFER_PX = 4096 * 4096
+
+/** `lum` is the logo's average brightness (0–1), or null when the file can't be read (no CORS). */
+type ImgEntry = { img: HTMLImageElement; ok: boolean; lum: number | null; tints: Record<string, HTMLCanvasElement> }
+const IMG_CACHE = new Map<string, ImgEntry>()
+function getImage(src: string): ImgEntry {
+    let e = IMG_CACHE.get(src)
+    if (!e) {
+        const entry: ImgEntry = { img: new Image(), ok: false, lum: null, tints: {} }
+        // Ask for CORS first so the logo's brightness can be read; a host without it still loads plainly.
+        const load = (cors: boolean) => {
+            const img = new Image()
+            if (cors) img.crossOrigin = "anonymous"
+            img.onload = () => {
+                entry.img = img
+                entry.lum = cors ? logoLum(img) : null
+                entry.ok = true
+            }
+            if (cors) img.onerror = () => load(false)
+            img.src = src
+        }
+        load(true)
+        IMG_CACHE.set(src, entry)
+        e = entry
+    }
+    return e
+}
+function logoLum(img: HTMLImageElement): number | null {
+    try {
+        const c = document.createElement("canvas")
+        c.width = c.height = 48
+        const g = c.getContext("2d", { willReadFrequently: true })
+        if (!g) return null
+        const iw = img.naturalWidth || 48
+        const ih = img.naturalHeight || 48
+        const f = 48 / Math.max(iw, ih)
+        g.drawImage(img, 0, 0, iw * f, ih * f)
+        const d = g.getImageData(0, 0, 48, 48).data
+        let sum = 0
+        let n = 0
+        for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3] < 128) continue
+            sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255
+            n++
+        }
+        return n ? sum / n : null
+    } catch {
+        return null
+    }
+}
+function hexLum(c: string): number | null {
+    const m = /^#([0-9a-f]{6})$/i.exec(String(c).trim())
+    if (!m) return null
+    const n = parseInt(m[1], 16)
+    return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255
+}
+function tinted(e: ImgEntry, color: string) {
+    if (e.tints[color]) return e.tints[color]
+    const iw = e.img.naturalWidth || 128
+    const ih = e.img.naturalHeight || 128
+    const sc = 256 / Math.max(iw, ih)
+    const c = document.createElement("canvas")
+    c.width = Math.max(1, Math.round(iw * sc))
+    c.height = Math.max(1, Math.round(ih * sc))
+    const g = c.getContext("2d")
+    if (g) {
+        g.drawImage(e.img, 0, 0, c.width, c.height)
+        g.globalCompositeOperation = "source-in"
+        g.fillStyle = color
+        g.fillRect(0, 0, c.width, c.height)
+    }
+    e.tints[color] = c
+    return c
+}
+function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+    const rr = Math.min(r, w / 2, h / 2)
+    ctx.beginPath()
+    ctx.moveTo(x + rr, y)
+    ctx.arcTo(x + w, y, x + w, y + h, rr)
+    ctx.arcTo(x + w, y + h, x, y + h, rr)
+    ctx.arcTo(x, y + h, x, y, rr)
+    ctx.arcTo(x, y, x + w, y, rr)
+    ctx.closePath()
+}
+
+/**
+ * QR Code Assemble — every module of a QR code flies out of the button on its
+ * own curved path and settles straight into its cell, as thin bars (Fan) or
+ * fine dust (Dust). Click to rebuild.
+ *
+ * @framerIntrinsicWidth 1200
+ * @framerIntrinsicHeight 800
+ * @framerSupportedLayoutWidth any
+ * @framerSupportedLayoutHeight any
+ */
+// Light theme swaps a dark default for its light pair; a colour someone picked stays as picked.
+function themed(value: string | undefined, darkDefault: string, light: string, isLight: boolean) {
+    return isLight && (!value || value.toLowerCase() === darkDefault.toLowerCase()) ? light : value || darkDefault
+}
+
+// The light look: white panel, ink modules, a white button with a hairline edge.
+const LIGHT_ADVANCED: Record<string, [string, string]> = {
+    trailColor: ["#6E6E6E", "#B4B1AC"],
+    particleColor: ["#9A9A9A", "#8A8782"],
+    buttonFill: ["#121212", "#FFFFFF"],
+    buttonBorder: ["#2C2C2C", "#E3E1DC"],
+    glyphColor: ["#E5E5E5", "#141413"],
+}
+
+function __OriginkitBase_QRCodeAssemble(props: any) {
+    props = withMovedControls(props)
+    const light = props.theme === "light"
+    if (light) {
+        const adv = { ...(props.advanced ?? {}) }
+        for (const [k, [dark, lit]] of Object.entries(LIGHT_ADVANCED)) adv[k] = themed(adv[k], dark, lit, true)
+        props = {
+            ...props,
+            advanced: adv,
+            color: themed(props.color, "#F2F2F2", "#141413", true),
+            background: themed(props.background, "#000000", "#FFFFFF", true),
+        }
+    }
+    const {
+        variant = "fan",
+        text = "https://originkit.dev",
+        background = "#000000",
+        color = "#F2F2F2",
+        size = 380,
+        speed = 50,
+        spread = 50,
+        showButton = true,
+        loop = true,
+        tint = true,
+        play = false,
+        style,
+    } = props
+
+    const rootRef = useRef<HTMLDivElement>(null)
+    const canvasRef = useRef<HTMLCanvasElement>(null)
+    const qr = useMemo(() => encodeQR(String(text)), [text])
+    const propsRef = useRef<any>(null)
+    propsRef.current = { ...props, variant, background, color, size, speed, spread, showButton, loop, tint, play, qr }
+
+    useEffect(() => {
+        const canvas = canvasRef.current
+        const root = rootRef.current
+        if (!canvas || !root) return
+        const ctx = canvas.getContext("2d")
+        if (!ctx) return
+        const rt = RenderTarget.current()
+        const isCanvas = rt === RenderTarget.canvas
+        const isStatic = rt === RenderTarget.export || rt === RenderTarget.thumbnail
+        const reduce =
+            typeof window !== "undefined" && window.matchMedia
+                ? window.matchMedia("(prefers-reduced-motion: reduce)")
+                : null
+
+        const st = {
+            w: 1,
+            h: 1,
+            dpr: 1,
+            /** One screen pixel in layout px, never under 1: hairlines stay visible when zoomed out. */
+            hair: 1,
+            clock: 0,
+            // Timeline: build plays tb 0→D, hold, back plays the same build D→0, gap, again.
+            phase: "build" as "build" | "hold" | "back" | "gap",
+            tb: 0,
+            holdT: 0,
+            gapT: 0,
+            quick: false,
+            lastVariant: "",
+            lastPlay: propsRef.current.play,
+            lastQR: null as any,
+            mx: -9999,
+            my: -9999,
+            overT: 0,
+            over: 0,
+            downT: 0,
+            press: 0,
+            pressV: 0,
+            btnT: 0,
+            btn: 0,
+            bx: 0,
+            by: 0,
+            bs: 0,
+            bw: 0,
+            // module data
+            modKey: "",
+            mc: new Int16Array(0),
+            mr: new Int16Array(0),
+            m1: new Float32Array(0),
+            m2: new Float32Array(0),
+            solid: new Float32Array(0),
+            // particle data
+            pKey: "",
+            pm: new Int32Array(0),
+            pd: new Float32Array(0),
+            px: new Float32Array(0),
+            py: new Float32Array(0),
+            pb: new Uint8Array(0),
+            noise: null as HTMLCanvasElement | null,
+            pattern: null as CanvasPattern | null,
+        }
+
+        // Drawn at the size it is shown. A scaled preview, gallery tile or canvas zoom
+        // resizes the root with a CSS transform; a layout-size bitmap resampled by it
+        // turned the module edges soft and hazy. The canvas is laid out at zoom × size
+        // and scaled back by 1/zoom, so its layout and visual widths stay equal, and the
+        // buffer holds one pixel per screen pixel.
+        let zoom = 1
+        const readZoom = () => {
+            const w = root.getBoundingClientRect().width
+            return root.offsetWidth > 0 && w > 0 ? Math.min(8, Math.max(0.1, w / root.offsetWidth)) : 1
+        }
+        const resize = () => {
+            st.w = Math.max(1, root.offsetWidth)
+            st.h = Math.max(1, root.offsetHeight)
+            zoom = readZoom()
+            const screen = Math.min(2, window.devicePixelRatio || 1)
+            const budget = Math.sqrt(MAX_BUFFER_PX / (st.w * st.h))
+            st.dpr = Math.max(0.25, Math.min(screen * zoom, budget))
+            st.hair = Math.max(1, screen / st.dpr)
+            canvas.width = Math.max(1, Math.round(st.w * st.dpr))
+            canvas.height = Math.max(1, Math.round(st.h * st.dpr))
+            canvas.style.width = st.w * zoom + "px"
+            canvas.style.height = st.h * zoom + "px"
+            canvas.style.transform = zoom === 1 ? "" : `scale(${1 / zoom})`
+            // At one buffer pixel per screen pixel, nearest sampling stops the compositor
+            // smearing every module edge by a fraction of a pixel. A capped buffer (3× screens,
+            // deep zoom) is stretched, so it keeps smooth sampling.
+            const exact = Math.abs(st.dpr - (window.devicePixelRatio || 1) * zoom) < 1e-3
+            canvas.style.imageRendering = exact ? "pixelated" : "auto"
+        }
+        const ro = new ResizeObserver(resize)
+        ro.observe(root)
+        resize()
+
+        const hash = (i: number, seed: number) => {
+            const x = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453
+            return x - Math.floor(x)
+        }
+
+        const ensureData = (q: { n: number; cells: Uint8Array }, adv: any) => {
+            const key = q.n + ":" + adv.seed
+            if (st.lastQR !== q || st.modKey !== key) {
+                const list: number[] = []
+                for (let i = 0; i < q.cells.length; i++) if (q.cells[i]) list.push(i)
+                st.mc = new Int16Array(list.length)
+                st.mr = new Int16Array(list.length)
+                st.m1 = new Float32Array(list.length)
+                st.m2 = new Float32Array(list.length)
+                st.solid = new Float32Array(list.length)
+                list.forEach((idx, k) => {
+                    st.mc[k] = idx % q.n
+                    st.mr[k] = Math.floor(idx / q.n)
+                    st.m1[k] = hash(k + 1, adv.seed)
+                    st.m2[k] = hash(k + 911, adv.seed)
+                })
+                st.modKey = key
+                st.pKey = ""
+            }
+            const ppm = Math.max(1, Math.round(adv.particles))
+            const pkey = st.modKey + ":" + ppm + ":" + st.mc.length
+            if (st.pKey !== pkey || st.lastQR !== q) {
+                const count = st.mc.length * ppm
+                st.pm = new Int32Array(count)
+                st.pd = new Float32Array(count * 8)
+                st.px = new Float32Array(count)
+                st.py = new Float32Array(count)
+                st.pb = new Uint8Array(count)
+                for (let i = 0; i < count; i++) {
+                    st.pm[i] = Math.floor(i / ppm)
+                    const o = i * 8
+                    const a = hash(i * 7 + 3, adv.seed) * Math.PI * 2
+                    const r = Math.sqrt(hash(i * 7 + 4, adv.seed))
+                    st.pd[o] = Math.cos(a) * r
+                    st.pd[o + 1] = Math.sin(a) * r
+                    st.pd[o + 2] = Math.PI * (1.02 + 0.96 * hash(i * 7 + 5, adv.seed))
+                    st.pd[o + 3] = Math.pow(hash(i * 7 + 6, adv.seed), 0.6)
+                    st.pd[o + 4] = hash(i * 7 + 7, adv.seed)
+                    st.pd[o + 5] = hash(i * 7 + 8, adv.seed)
+                    st.pd[o + 6] = hash(i * 7 + 9, adv.seed) * Math.PI * 2
+                    st.pd[o + 7] = hash(i * 7 + 10, adv.seed)
+                }
+                st.pKey = pkey
+            }
+            st.lastQR = q
+        }
+
+        // Rebuild = play the build backwards from wherever it is (mid-build included),
+        // then fly out again after a short beat instead of the full loop gap.
+        const rebuild = () => {
+            st.quick = true
+            if (st.phase === "build" || st.phase === "hold") st.phase = "back"
+            else if (st.phase === "gap") st.gapT = Infinity
+        }
+
+        const onMove = (e: PointerEvent) => {
+            // Measured against the box as shown, so the button hit test holds under canvas zoom.
+            const r = canvas.getBoundingClientRect()
+            st.mx = ((e.clientX - r.left) / (r.width || 1)) * st.w
+            st.my = ((e.clientY - r.top) / (r.height || 1)) * st.h
+            st.overT = 1
+            st.btnT =
+                Math.abs(st.mx - st.bx) < (st.bw || st.bs) / 2 && Math.abs(st.my - st.by) < st.bs / 2 ? 1 : 0
+        }
+        const onLeave = () => {
+            st.overT = 0
+            st.btnT = 0
+        }
+        const onDown = (e: PointerEvent) => {
+            onMove(e)
+            st.downT = 1
+        }
+        const onUp = () => {
+            st.downT = 0
+        }
+        // With the button shown, only the button rebuilds; without it, the whole frame does.
+        const onClick = (e: MouseEvent) => {
+            onMove(e as PointerEvent)
+            if (!propsRef.current.showButton || st.btnT) rebuild()
+        }
+        canvas.addEventListener("pointermove", onMove)
+        canvas.addEventListener("pointerenter", onMove)
+        canvas.addEventListener("pointerleave", onLeave)
+        canvas.addEventListener("pointerdown", onDown)
+        canvas.addEventListener("click", onClick)
+        window.addEventListener("pointerup", onUp)
+        window.addEventListener("pointercancel", onUp)
+
+        const makeNoise = () => {
+            const c = document.createElement("canvas")
+            c.width = 128
+            c.height = 128
+            const g = c.getContext("2d")
+            if (g) {
+                const id = g.createImageData(128, 128)
+                for (let i = 0; i < id.data.length; i += 4) {
+                    const v = Math.random() * 255
+                    id.data[i] = v
+                    id.data[i + 1] = v
+                    id.data[i + 2] = v
+                    id.data[i + 3] = 255 * Math.random()
+                }
+                g.putImageData(id, 0, 0)
+            }
+            st.noise = c
+            st.pattern = ctx.createPattern(c, "repeat")
+        }
+
+        const draw = (dt: number) => {
+            const p = propsRef.current
+            const adv = { ...ADVANCED_DEFAULTS, ...(p.advanced ?? {}) }
+            const q = p.qr as { n: number; cells: Uint8Array }
+            ensureData(q, adv)
+            const hk = adv.hover / 50
+            const isFan = p.variant !== "dust"
+            const still = isStatic || (reduce && reduce.matches)
+
+            const D = Math.max(100, isFan ? adv.fanBuildMs : adv.dustBuildMs)
+            const hold = Math.max(0, adv.holdMs)
+            const gap = Math.max(0, adv.gapMs)
+
+            const ms = dt * 1000 * (Math.max(0, p.speed) / 50)
+            st.clock += ms
+            if (st.lastVariant !== p.variant) {
+                if (st.lastVariant !== "") {
+                    st.phase = "build"
+                    st.tb = 0
+                }
+                st.lastVariant = p.variant
+            }
+            if (st.lastPlay !== p.play) {
+                st.lastPlay = p.play
+                rebuild()
+            }
+
+            const loopOn = p.loop || isCanvas
+            if (st.phase === "build") {
+                st.tb += ms
+                if (st.tb >= D) {
+                    st.phase = "hold"
+                    st.holdT = 0
+                    if (!still && typeof p.onComplete === "function") p.onComplete()
+                }
+            } else if (st.phase === "hold") {
+                st.holdT += ms
+                if (loopOn && st.holdT >= hold) st.phase = "back"
+            } else if (st.phase === "back") {
+                st.tb -= ms
+                if (st.tb <= 0) {
+                    st.tb = 0
+                    st.phase = "gap"
+                    st.gapT = 0
+                    // The button takes the last module in with a small gulp.
+                    st.pressV += 9
+                }
+            } else {
+                st.gapT += ms
+                if (st.gapT >= (st.quick ? Math.min(gap, CLICK_GAP_MS) : gap)) {
+                    st.phase = "build"
+                    st.quick = false
+                }
+            }
+            // Holding keeps tb at the end, so a Build Time change never makes "back" jump.
+            if (st.phase === "hold") st.tb = D
+            const t = st.tb
+            const mode = still || st.phase === "hold" ? "done" : st.phase === "gap" ? "empty" : "build"
+
+            // pointer easing
+            const k6 = 1 - Math.exp(-dt * 6)
+            st.over += (st.overT - st.over) * k6
+            st.btn += (st.btnT - st.btn) * (1 - Math.exp(-dt * 10))
+            // Press spring: sinks while held on the button, springs back just past rest on release.
+            // Fixed substeps keep it the same at any refresh rate.
+            const pressTo = st.downT * st.btnT
+            for (let left = dt; left > 0; left -= 1 / 240) {
+                const h = Math.min(left, 1 / 240)
+                st.pressV += ((pressTo - st.press) * 700 - st.pressV * 26) * h
+                st.press += st.pressV * h
+            }
+            const cursor = !p.showButton || st.btnT ? "pointer" : "default"
+            if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor
+
+            // layout
+            const W = st.w
+            const H = st.h
+            const bsF = adv.buttonSize / 100
+            const gapF = adv.buttonGap / 100
+            const extra = p.showButton ? gapF + bsF / 2 : adv.seedOffset / 100
+            const fit = Math.min(1, (H * 0.92) / (p.size * (1 + extra)), (W * 0.9) / p.size)
+            const dpr = st.dpr
+            const n = q.n
+            // Each module is a whole number of buffer pixels and the grid starts on one, so
+            // finished modules have hard edges and meet without seams at any size or zoom.
+            const m = Math.max(1, Math.round((Math.max(40, p.size * fit) / n) * dpr)) / dpr
+            const s = m * n
+            const groupH = s * (1 + extra)
+            const qx = Math.round(((W - s) / 2) * dpr) / dpr
+            const qy = Math.round(((H - groupH) / 2 + (adv.lift / 100) * H) * dpr) / dpr
+            const Sx = qx + s / 2
+            st.bx = Sx
+            st.by = qy + s + gapF * s
+            st.bs = bsF * s
+            // everything leaves from the button (or the seed point when it is hidden)
+            const Sy = p.showButton ? st.by : qy + s + (adv.seedOffset / 100) * s
+            const spreadK = 0.5 + p.spread / 100
+
+            // pointer push on finished modules
+            const pushAmt = (adv.pointerPush / 100) * m * st.over * hk
+            const R2 = (s * 0.22) * (s * 0.22)
+
+            ctx.setTransform(1, 0, 0, 1, 0, 0)
+            ctx.globalAlpha = 1
+            // Clear first: a see-through background paints nothing, and the last frame would stay.
+            ctx.clearRect(0, 0, canvas.width, canvas.height)
+            ctx.fillStyle = p.background
+            ctx.fillRect(0, 0, canvas.width, canvas.height)
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+            const count = st.mc.length
+            const drawSquare = (k: number, alpha: number) => {
+                let x = qx + st.mc[k] * m
+                let y = qy + st.mr[k] * m
+                if (pushAmt > 0) {
+                    const dx = x + m / 2 - st.mx
+                    const dy = y + m / 2 - st.my
+                    const d2 = dx * dx + dy * dy
+                    const f = Math.exp(-d2 / R2) * pushAmt
+                    const d = Math.sqrt(d2) + 1e-3
+                    // Snapped back to the pixel grid so a pushed module stays sharp.
+                    x = Math.round((x + (dx / d) * f) * dpr) / dpr
+                    y = Math.round((y + (dy / d) * f) * dpr) / dpr
+                }
+                ctx.globalAlpha = alpha
+                // Exact cell, no overlap: the old ±0.25 px bleed is what blurred every edge.
+                ctx.fillRect(x, y, m, m)
+            }
+
+            if (mode === "done") {
+                ctx.fillStyle = p.color
+                for (let k = 0; k < count; k++) drawSquare(k, 1)
+            } else if (mode === "build" && isFan) {
+                // One continuous flight per module: out of the button along a curve,
+                // turning from a thin bar into its square as it settles. Bottom rows go first.
+                const stagD = (adv.stagger / 100) * D
+                const jit = adv.jitterMs
+                const flyD = Math.max(0.25 * D, D - stagD - jit)
+                const bulgeX = (adv.bow / 100) * (adv.fanWidth / 100) * spreadK * 1.6
+                const bulgeY = (adv.fanHeight / 100) * spreadK * 0.5
+                const lean = 0.08 * st.over * hk
+                const pw = Math.max(1, adv.landPower)
+                const barL = (adv.barLength / 100) * m
+                const barW = (adv.barWidth / 100) * m
+                ctx.lineWidth = adv.trailWidth * st.hair
+                ctx.strokeStyle = adv.trailColor
+                const bars: number[] = []
+                for (let k = 0; k < count; k++) {
+                    const c = st.mc[k]
+                    const r = st.mr[k]
+                    const rowFrac = n > 1 ? (n - 1 - r) / (n - 1) : 0
+                    const tl = (t - (rowFrac * stagD + st.m1[k] * jit)) / flyD
+                    if (tl >= 1) {
+                        st.solid[k] = 1
+                        continue
+                    }
+                    st.solid[k] = 0
+                    if (tl <= 0) continue
+                    const el = 1 - Math.pow(1 - flyEase(tl), pw / 3)
+                    const Tx = qx + (c + 0.5) * m
+                    const Ty = qy + (r + 0.5) * m
+                    let Cx = Sx + (Tx - Sx) * (1 + bulgeX * (0.8 + 0.4 * st.m2[k]))
+                    let Cy = Sy + (Ty - Sy) * (0.5 + bulgeY)
+                    if (lean > 0) {
+                        Cx += (st.mx - Sx) * lean
+                        Cy += (st.my - Sy) * lean
+                    }
+                    const u = 1 - el
+                    const x = u * u * Sx + 2 * u * el * Cx + el * el * Tx
+                    const y = u * u * Sy + 2 * u * el * Cy + el * el * Ty
+                    const vx = 2 * u * (Cx - Sx) + 2 * el * (Tx - Cx)
+                    const vy = 2 * u * (Cy - Sy) + 2 * el * (Ty - Cy)
+                    const phi = Math.atan2(vy, vx)
+                    const shape = smooth(0.55, 1, el)
+                    const a1 = Math.round(phi / (Math.PI / 2)) * (Math.PI / 2)
+                    const ang = phi + (a1 - phi) * shape
+                    const grow = smooth(0, 0.3, el)
+                    const len = (barL + (m - barL) * shape) * (0.35 + 0.65 * grow)
+                    const wid = (barW + (m - barW) * shape) * (0.5 + 0.5 * grow)
+                    const ta = (adv.trailOpacity / 100) * smooth(0, 0.15, el) * (1 - smooth(0.3, 0.8, el))
+                    if (ta > 0.01 && adv.trailWidth > 0) {
+                        ctx.globalAlpha = ta
+                        ctx.beginPath()
+                        ctx.moveTo(Sx, Sy)
+                        ctx.lineTo(x, y)
+                        ctx.stroke()
+                    }
+                    bars.push(x, y, ang, len, wid, 0.35 + 0.65 * grow)
+                }
+                ctx.fillStyle = p.color
+                for (let k = 0; k < count; k++) if (st.solid[k] >= 1) drawSquare(k, 1)
+                for (let i = 0; i < bars.length; i += 6) {
+                    const ca = Math.cos(bars[i + 2])
+                    const sa = Math.sin(bars[i + 2])
+                    ctx.setTransform(dpr * ca, dpr * sa, -dpr * sa, dpr * ca, dpr * bars[i], dpr * bars[i + 1])
+                    ctx.globalAlpha = bars[i + 5]
+                    ctx.fillRect(-bars[i + 3] / 2, -bars[i + 4] / 2, bars[i + 3], bars[i + 4])
+                }
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+            } else if (mode === "build") {
+                // One continuous flight per particle: out of the button along a loose curve
+                // straight into its module, which fills in as its dust arrives.
+                const stagD = (adv.stagger / 100) * D
+                const spreadIn = 0.15 * D
+                const flyD = Math.max(0.25 * D, D - stagD - spreadIn)
+                const rxD = s * 0.5 * (adv.dustWidth / 100) * spreadK * 0.6
+                const ryD = s * (adv.dustHeight / 100) * spreadK * 0.3
+                const jAmp = (adv.dustJitter / 100) * m
+                const swirl = (adv.pointerPush / 100) * m * 3 * st.over * hk
+                const R2d = (s * 0.18) * (s * 0.18)
+                const pw = Math.max(1, adv.landPower)
+                for (let k = 0; k < count; k++) {
+                    const rowFrac = n > 1 ? (n - 1 - st.mr[k]) / (n - 1) : 0
+                    const modEnd = rowFrac * stagD + spreadIn + flyD
+                    st.solid[k] = clamp01((t - (modEnd - 0.12 * D)) / (0.12 * D))
+                }
+                const pc = st.pm.length
+                const clk = st.clock * 0.001
+                for (let i = 0; i < pc; i++) {
+                    const k = st.pm[i]
+                    if (st.solid[k] >= 1) {
+                        st.pb[i] = 0
+                        continue
+                    }
+                    const o = i * 8
+                    const rowFrac = n > 1 ? (n - 1 - st.mr[k]) / (n - 1) : 0
+                    const tl = (t - (rowFrac * stagD + st.pd[o + 7] * spreadIn)) / flyD
+                    if (tl <= 0) {
+                        st.pb[i] = 0
+                        continue
+                    }
+                    const el = 1 - Math.pow(1 - flyEase(Math.min(1, tl)), pw / 3)
+                    const spx = Sx + st.pd[o] * s * 0.04
+                    const spy = Sy + st.pd[o + 1] * s * 0.03
+                    const tx = qx + (st.mc[k] + 0.075 + 0.85 * st.pd[o + 4]) * m
+                    const ty = qy + (st.mr[k] + 0.075 + 0.85 * st.pd[o + 5]) * m
+                    const cx = (spx + tx) / 2 + Math.cos(st.pd[o + 2]) * rxD * st.pd[o + 3]
+                    const cy = (spy + ty) / 2 + Math.sin(st.pd[o + 2]) * ryD * st.pd[o + 3]
+                    const u = 1 - el
+                    const ph = st.pd[o + 6]
+                    const amp = jAmp * Math.sin(Math.PI * el)
+                    let x0 = u * u * spx + 2 * u * el * cx + el * el * tx + (Math.sin(clk * 3.1 + ph) + 0.5 * Math.sin(clk * 5.3 + ph * 1.7)) * amp
+                    let y0 = u * u * spy + 2 * u * el * cy + el * el * ty + (Math.cos(clk * 2.7 + ph * 1.3) + 0.5 * Math.sin(clk * 4.9 + ph)) * amp
+                    if (swirl > 0) {
+                        const dx = x0 - st.mx
+                        const dy = y0 - st.my
+                        const d2 = dx * dx + dy * dy
+                        const f = Math.exp(-d2 / R2d) * swirl * (1 - el)
+                        const d = Math.sqrt(d2) + 1e-3
+                        x0 += (dx / d - (dy / d) * 0.6) * f
+                        y0 += (dy / d + (dx / d) * 0.6) * f
+                    }
+                    st.px[i] = x0
+                    st.py[i] = y0
+                    st.pb[i] = el > 0.75 ? 3 : st.pd[o + 7] < 0.5 ? 1 : 2
+                }
+                const ps = Math.max(1, adv.particleSize)
+                const po = adv.particleOpacity / 100
+                const passes: [number, string, number][] = [
+                    [1, adv.particleColor, po * 0.75],
+                    [2, adv.particleColor, Math.min(1, po * 1.15)],
+                    [3, p.color, 0.9],
+                ]
+                for (const [b, col, al] of passes) {
+                    ctx.fillStyle = col
+                    ctx.globalAlpha = al
+                    for (let i = 0; i < pc; i++) if (st.pb[i] === b) ctx.fillRect(st.px[i] - ps / 2, st.py[i] - ps / 2, ps, ps)
+                }
+                ctx.fillStyle = p.color
+                for (let k = 0; k < count; k++) if (st.solid[k] > 0) drawSquare(k, st.solid[k])
+            }
+            ctx.globalAlpha = 1
+
+            // trigger button
+            if (p.showButton) {
+                const sc = 1 - 0.08 * st.press
+                const b = st.bs * sc
+                const raw = p.image
+                const src = typeof raw === "string" ? raw : raw && raw.src
+                const logo = src ? getImage(src) : null
+                const ready = !!logo && logo.ok
+                // The logo sits at 40% of the button's height; a wide wordmark widens the button into a pill
+                // around it (up to 3.4× wide) instead of shrinking to fit a square.
+                const aspect = ready && logo.img.naturalWidth && logo.img.naturalHeight ? logo.img.naturalWidth / logo.img.naturalHeight : 1
+                const lh0 = b * (aspect > 1.3 ? 0.4 : 0.5)
+                const bw = ready ? Math.min(Math.max(b, lh0 * aspect + b * 0.6), b * 3.4, W * 0.86) : b
+                st.bw = bw / sc
+                const lw = Math.min(lh0 * aspect, bw - b * 0.6)
+                const lh = lw / aspect
+                // An uncoloured logo too close in brightness to the button gets the opposite plate, so it reads.
+                const fillLum = hexLum(adv.buttonFill)
+                const clash = ready && !p.tint && logo.lum !== null && fillLum !== null && Math.abs(logo.lum - fillLum) < 0.35
+                const plate = clash ? (logo.lum! > 0.5 ? "#141413" : "#FFFFFF") : adv.buttonFill
+                const edge = clash ? (logo.lum! > 0.5 ? "#2C2C2C" : "#E3E1DC") : adv.buttonBorder
+                const x = st.bx - bw / 2
+                const y = st.by - b / 2
+                const rad = (adv.buttonRadius / 100) * b
+                ctx.save()
+                ctx.shadowColor = p.theme === "light" ? "rgba(20,20,19,0.14)" : "rgba(0,0,0,0.35)"
+                ctx.shadowBlur = 8
+                ctx.shadowOffsetY = 2
+                roundRectPath(ctx, x, y, bw, b, rad)
+                ctx.fillStyle = plate
+                ctx.fill()
+                ctx.restore()
+                const hl = st.hair
+                roundRectPath(ctx, x + hl / 2, y + hl / 2, bw - hl, b - hl, rad)
+                ctx.lineWidth = hl
+                ctx.strokeStyle = edge
+                ctx.stroke()
+                const glow = st.btn * Math.min(1, hk)
+                if (glow > 0.01) {
+                    ctx.globalAlpha = glow * 0.45
+                    ctx.strokeStyle = adv.glyphColor
+                    ctx.stroke()
+                    ctx.globalAlpha = 1
+                }
+                let drew = false
+                if (ready) {
+                    const srcImg: CanvasImageSource = p.tint ? tinted(logo, adv.glyphColor) : logo.img
+                    ctx.drawImage(srcImg, st.bx - lw / 2, st.by - lh / 2, lw, lh)
+                    drew = true
+                }
+                if (!drew) {
+                    // Glyph cells on whole buffer pixels, like the code above it.
+                    const u = Math.max(1, Math.round(((b * 0.36) / 7) * dpr)) / dpr
+                    const gx = Math.round((st.bx - 3.5 * u) * dpr) / dpr
+                    const gy = Math.round((st.by - 3.5 * u) * dpr) / dpr
+                    ctx.strokeStyle = adv.glyphColor
+                    ctx.fillStyle = adv.glyphColor
+                    ctx.lineWidth = u * 0.7
+                    for (const [fx, fy] of [
+                        [0, 0],
+                        [4, 0],
+                        [0, 4],
+                    ]) {
+                        ctx.strokeRect(gx + fx * u + 0.35 * u, gy + fy * u + 0.35 * u, 3 * u - 0.7 * u, 3 * u - 0.7 * u)
+                        ctx.fillRect(gx + (fx + 1.05) * u, gy + (fy + 1.05) * u, 0.9 * u, 0.9 * u)
+                    }
+                    for (const [dx, dy] of [
+                        [4, 4],
+                        [6, 4],
+                        [5, 5],
+                        [4, 6],
+                        [6, 6],
+                    ])
+                        ctx.fillRect(gx + dx * u, gy + dy * u, u, u)
+                }
+            }
+
+            // grain + vignette
+            if (adv.grain > 0) {
+                if (!st.pattern) makeNoise()
+                if (st.pattern) {
+                    ctx.save()
+                    ctx.globalAlpha = (adv.grain / 100) * 0.35
+                    const ox = Math.floor(Math.random() * 128)
+                    const oy = Math.floor(Math.random() * 128)
+                    ctx.translate(-ox, -oy)
+                    ctx.fillStyle = st.pattern
+                    ctx.fillRect(0, 0, W + 128, H + 128)
+                    ctx.restore()
+                }
+            }
+            if (adv.vignette > 0) {
+                const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.hypot(W, H) * 0.6)
+                g.addColorStop(0, "rgba(0,0,0,0)")
+                g.addColorStop(1, `rgba(0,0,0,${(adv.vignette / 100) * 0.85})`)
+                ctx.globalAlpha = 1
+                ctx.fillStyle = g
+                ctx.fillRect(0, 0, W, H)
+            }
+            ctx.globalAlpha = 1
+        }
+
+        let raf = 0
+        let last = -1
+        let zoomTick = 0
+        // Off screen the loop parks; the observer below restarts it.
+        let visible = true
+        const frame = (now: number) => {
+            if (!visible) {
+                raf = 0
+                return
+            }
+            // Canvas zoom fires no ResizeObserver, so the shown scale is re-read every 30 frames.
+            if (++zoomTick % 30 === 0 && Math.abs(readZoom() - zoom) > zoom * 0.01) resize()
+            const dt = last < 0 ? 0 : Math.min(1 / 20, (now - last) / 1000)
+            last = now
+            draw(dt)
+            raf = requestAnimationFrame(frame)
+        }
+        const io =
+            typeof IntersectionObserver !== "undefined"
+                ? new IntersectionObserver(([e]) => {
+                      visible = e.isIntersecting
+                      if (visible && !raf) {
+                          last = -1
+                          raf = requestAnimationFrame(frame)
+                      }
+                  })
+                : null
+        io?.observe(root)
+        raf = requestAnimationFrame(frame)
+
+        return () => {
+            cancelAnimationFrame(raf)
+            io?.disconnect()
+            ro.disconnect()
+            canvas.removeEventListener("pointermove", onMove)
+            canvas.removeEventListener("pointerenter", onMove)
+            canvas.removeEventListener("pointerleave", onLeave)
+            canvas.removeEventListener("pointerdown", onDown)
+            canvas.removeEventListener("click", onClick)
+            window.removeEventListener("pointerup", onUp)
+            window.removeEventListener("pointercancel", onUp)
+        }
+    }, [])
+
+    return (
+        <div
+            ref={rootRef}
+            style={{
+                position: "relative",
+                width: "100%",
+                height: "100%",
+                minWidth: 1200,
+                minHeight: 800,
+                overflow: "hidden",
+                ...style,
+                background,
+            }}
+        >
+            <canvas
+                ref={canvasRef}
+                style={{ position: "absolute", left: 0, top: 0, display: "block", transformOrigin: "0 0", cursor: "pointer", touchAction: "none" }}
+            />
+        </div>
+    )
+}
+
+const __originkitPresetProps = {
+  "background": "#00000000"
+};
+
+export default function QRCodeAssemble(props: Record<string, unknown>) {
+  return <__OriginkitBase_QRCodeAssemble {...(__originkitPresetProps as Record<string, unknown>)} {...props} />;
+}
+ 
+
+===========================================
+
+/* eslint-disable */
+// Scroll Progress Outline — Originkit
+
+// Delivered by Originkit · stack: nextjs
+"use client";
+
+const RenderTarget = {
+  current: () => "preview",
+  hasRestrictions: () => false,
+  canvas: "canvas",
+  export: "export",
+  preview: "preview",
+  thumbnail: "thumbnail",
+};
+
+// Delivered by Originkit · stack: framer
+// Paste into a Framer code component. Property controls included.
+import * as React from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+/** Tuning values. Stripped at publish; the tuned values are baked in here. */
+const ADVANCED_DEFAULTS = {
+    rowGap: 58,
+    indent: 26,
+    textGap: 27,
+    headerGap: 69,
+    headerSize: 104,
+    headerWeight: 500,
+    iconWidth: 20,
+    stubLength: 24,
+    bendInset: 14,
+    nodeSize: 10,
+    lineWidth: 2,
+    dashWidth: 2,
+    dashLength: 5,
+    dashGap: 5,
+    dashColor: "#2E2E2E",
+    arrowWidth: 22,
+    arrowLength: 26,
+    arrowNotch: 18,
+    arrowColor: "#E6E6E6",
+    headerColor: "#A8A8A8",
+    passedColor: "#8A8A8A",
+    labelFadeMs: 150,
+    smoothMs: 220,
+    turnMs: 70,
+    cycleMs: 7090,
+    downShare: 76,
+    restShare: 12,
+    hoverPull: 15,
+    hover: 50,
+    grain: 0,
+    vignette: 0,
+}
+
+// ── moved controls (builder) ──
+/**
+ * Controls moved in the builder: into Advanced, out of it, or into groups of
+ * their own. The code reads each one where it was first written, so the props
+ * are put back in that shape before anything reads them.
+ */
+const MOVED_CONTROLS: { into: Record<string, string>; out: Record<string, string> } = {"into":{},"out":{"hover":"advanced"}}
+const GROUP_FALLBACKS: Record<string, any> = { advanced: ADVANCED_DEFAULTS }
+function withMovedControls(props: any): any {
+    const out = { ...props }
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.into)) out[k] = props?.[g]?.[k] ?? GROUP_FALLBACKS[g]?.[k]
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.out)) {
+        if (out[k] !== undefined) out[g] = { ...(out[g] ?? {}), [k]: out[k] }
+    }
+    return out
+}
+// ── /moved controls ──
+
+/** The Interaction group. hoverPull and the 3 s hold are the values this outline always had. */
+const DEFAULT_INTERACTION = {
+    click: true,
+    wheel: true,
+    hoverPull: ADVANCED_DEFAULTS.hoverPull,
+    hold: 3,
+}
+const interactionOf = (p: any) => ({ ...DEFAULT_INTERACTION, ...(p?.interaction ?? {}) })
+
+const DEFAULT_ITEMS = [
+    "Getting started",
+    "- Install the kit",
+    "- Add a block",
+    "- Configure props",
+    "Blocks",
+    "- Browse the grid",
+    "-- Open the inspector",
+    "Publish",
+]
+
+/** Ends of the Size slider (keep in sync with the control). At SIZE_MAX the outline fills the frame. */
+const SIZE_MIN = 8
+const SIZE_MAX = 64
+
+type Row = { title: string; level: number }
+type Pt = { x: number; y: number }
+type Geo = {
+    N: number
+    k: number
+    gap: number
+    fs: number
+    ox: number
+    oy: number
+    right: number
+    nodes: Pt[]
+    pts: Pt[]
+    cum: number[]
+    nodeLen: number[]
+    total: number
+    d: string
+}
+
+const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v)
+const easeInOut = (t: number) => {
+    const x = clamp(t)
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2
+}
+const easeOut = (t: number) => 1 - Math.pow(1 - clamp(t), 3)
+
+function parseRows(items: any): Row[] {
+    const list: any[] = Array.isArray(items) && items.length ? items : DEFAULT_ITEMS
+    return list.map((raw) => {
+        const s = String(raw ?? "")
+        const m = s.match(/^\s*(-*)\s*(.*)$/)
+        const level = Math.min(3, m ? m[1].length : 0)
+        const title = m ? m[2] : s
+        return { title, level }
+    })
+}
+
+function rgbOf(c: any): number[] {
+    if (typeof c !== "string") return [255, 255, 255]
+    const s = c.trim()
+    if (s[0] === "#") {
+        let h = s.slice(1)
+        if (h.length === 3 || h.length === 4)
+            h = h
+                .slice(0, 3)
+                .split("")
+                .map((ch) => ch + ch)
+                .join("")
+        const n = parseInt(h.slice(0, 6), 16)
+        if (isNaN(n)) return [255, 255, 255]
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+    }
+    const m = s.match(/rgba?\(([^)]+)\)/i)
+    if (m) {
+        const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat)
+        return [p[0] || 0, p[1] || 0, p[2] || 0]
+    }
+    return [255, 255, 255]
+}
+
+function mixRgb(a: number[], b: number[], t: number): number[] {
+    const u = clamp(t)
+    return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]
+}
+
+const rgbCss = (c: number[]) =>
+    `rgb(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])})`
+
+/** The Font row's size field ("16px", 16, "1.2em") in px. 16 px is the reference text size. */
+function fontPxOf(v: any): number {
+    const n = parseFloat(String(v ?? ""))
+    if (!isFinite(n) || n <= 0) return 16
+    return /r?em\s*$/i.test(String(v)) ? n * 16 : n
+}
+
+function buildGeo(rows: Row[], title: string, W: number, H: number, size: number, a: any, fontScale = 1): Geo {
+    const N = rows.length
+    const sz = Math.max(4, size)
+    const u0 = sz / 24
+    let longest = 0
+    let maxLevel = 0
+    rows.forEach((r) => {
+        longest = Math.max(longest, r.title.length)
+        maxLevel = Math.max(maxLevel, r.level)
+    })
+    // Larger type opens the rows up so lines never overlap; at Font size 16 these are the tuned gaps
+    const gapU = Math.max(Math.max(1, a.rowGap), 34 * fontScale)
+    const headU = Math.max(a.headerGap, 32 * fontScale)
+    const padU = 16 * Math.max(1, fontScale)
+    const labelW = (9 + a.textGap + maxLevel * a.indent) * u0 + longest * sz * 0.54 * fontScale
+    const headW =
+        (9 + a.textGap + 2) * u0 + String(title ?? "").length * sz * (a.headerSize / 100) * 0.54 * fontScale
+    const bw = Math.max(labelW, headW, a.iconWidth * u0, 1)
+    const bh = Math.max(1, (headU + Math.max(0, N - 1) * gapU + 2 * padU) * u0)
+    // The original clamped Size straight to the frame, so once the outline filled it
+    // (about 28 px for ten items in 1200x800) the rest of the slider did nothing. Now
+    // the slider spans the sizes the frame can hold: Size 8 is 8 px, Size 64 fills the
+    // frame exactly as before, and every step between moves it. Where the frame fits
+    // 64 px text this is plain px, as it always was.
+    const fsMax = Math.min(SIZE_MAX, sz * Math.min((H * 0.9) / bh, (W * 0.92) / bw))
+    const fsMin = Math.min(SIZE_MIN, fsMax)
+    const t = clamp((sz - SIZE_MIN) / (SIZE_MAX - SIZE_MIN))
+    const fit = Math.max(0.05, Math.min(1, (fsMin + (fsMax - fsMin) * t) / sz))
+    const k = u0 * fit
+    const ox = (W - bw * fit) / 2 + 9 * k
+    const oy = (H - bh * fit) / 2 + padU * k
+    const nodes = rows.map((r, i) => ({
+        x: ox + r.level * a.indent * k,
+        y: oy + (headU + i * gapU) * k,
+    }))
+    const pts: Pt[] = []
+    const nodeIdx: number[] = []
+    if (N) {
+        pts.push({ x: nodes[0].x, y: nodes[0].y - a.stubLength * k })
+        pts.push(nodes[0])
+        nodeIdx.push(1)
+        for (let i = 1; i < N; i++) {
+            const A = nodes[i - 1]
+            const B = nodes[i]
+            if (Math.abs(B.x - A.x) > 0.5) {
+                const bi = Math.min(a.bendInset * k, (B.y - A.y) * 0.45)
+                pts.push({ x: A.x, y: A.y + bi })
+                pts.push({ x: B.x, y: B.y - bi })
+            }
+            pts.push(B)
+            nodeIdx.push(pts.length - 1)
+        }
+    }
+    const cum = [0]
+    for (let j = 1; j < pts.length; j++)
+        cum.push(cum[j - 1] + Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y))
+    const nodeLen = nodeIdx.map((j) => cum[j])
+    const d = pts.map((p, j) => `${j ? "L" : "M"}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(" ")
+    return {
+        N,
+        k,
+        gap: gapU * k,
+        fs: sz * fit * fontScale,
+        ox,
+        oy,
+        right: ox - 9 * k + bw * fit,
+        nodes,
+        pts,
+        cum,
+        nodeLen,
+        total: cum[cum.length - 1] || 0,
+        d,
+    }
+}
+
+function pointAt(g: Geo, s: number): Pt {
+    if (!g.pts.length) return { x: 0, y: 0 }
+    const v = clamp(s, 0, g.total)
+    for (let j = 1; j < g.pts.length; j++) {
+        if (v <= g.cum[j] || j === g.pts.length - 1) {
+            const seg = g.cum[j] - g.cum[j - 1]
+            const f = seg > 1e-6 ? clamp((v - g.cum[j - 1]) / seg) : 0
+            const A = g.pts[j - 1]
+            const B = g.pts[j]
+            return { x: A.x + (B.x - A.x) * f, y: A.y + (B.y - A.y) * f }
+        }
+    }
+    return g.pts[g.pts.length - 1]
+}
+
+function tangentAt(g: Geo, s: number, e: number): number {
+    const A = pointAt(g, Math.max(0, s - e))
+    const B = pointAt(g, Math.min(g.total, s + e))
+    const tx = B.x - A.x
+    const ty = B.y - A.y
+    if (Math.hypot(tx, ty) < 1e-6) return 0
+    return Math.atan2(-tx, ty)
+}
+
+function hToS(g: Geo, h: number): number {
+    if (!g.N) return 0
+    const M = g.N - 1
+    const hh = clamp(h, 0, M)
+    const i = Math.min(M, Math.floor(hh))
+    if (i >= M) return g.nodeLen[M]
+    const f = hh - i
+    return g.nodeLen[i] + f * (g.nodeLen[i + 1] - g.nodeLen[i])
+}
+
+function currentIndex(g: Geo, s: number): number {
+    let cur = 0
+    for (let i = 0; i < g.N; i++) if (g.nodeLen[i] <= s + 2 * g.k) cur = i
+    return cur
+}
+
+function demoH(t: number, M: number, a: any): number {
+    if (M <= 0) return 0
+    const cyc = Math.max(0.5, a.cycleMs / 1000)
+    const d = clamp(a.downShare / 100, 0.1, 0.95)
+    const tt = (((t % cyc) + cyc) % cyc) / cyc
+    if (tt < d) {
+        const hold = 0.6
+        const u = (tt / d) * (M + hold)
+        if (u >= M) return M
+        const seg = Math.floor(u)
+        const f = u - seg
+        const r = clamp(a.restShare / 100, 0, 0.9)
+        return seg + (f < r ? 0 : easeInOut((f - r) / (1 - r)))
+    }
+    // Fast flick back up, then a slow drift toward the top
+    return M * (1 - easeOut((tt - d) / (1 - d)))
+}
+
+/** The demo time at which demoH rests on row h, so autoplay resumes from a clicked row. */
+function demoTAt(h: number, M: number, a: any): number {
+    if (M <= 0) return 0
+    const cyc = Math.max(0.5, a.cycleMs / 1000)
+    const d = clamp(a.downShare / 100, 0.1, 0.95)
+    return (cyc * d * clamp(Math.round(h), 0, M)) / (M + 0.6) // 0.6 = demoH's end hold
+}
+
+function findScroller(el: HTMLElement | null): any {
+    if (typeof window === "undefined") return null
+    let n = el ? el.parentElement : null
+    while (n && n !== document.body && n !== document.documentElement) {
+        const cs = getComputedStyle(n)
+        if (/(auto|scroll|overlay)/.test(cs.overflowY) && n.scrollHeight - n.clientHeight > 2) return n
+        n = n.parentElement
+    }
+    const de = document.scrollingElement || document.documentElement
+    if (de && de.scrollHeight - window.innerHeight > 2) return window
+    return null
+}
+
+function readScroll(sc: any): number | null {
+    if (!sc) return null
+    if (sc === window) {
+        const de = document.scrollingElement || document.documentElement
+        const r = de.scrollHeight - window.innerHeight
+        return r > 2 ? clamp(window.scrollY / r) : null
+    }
+    const r = sc.scrollHeight - sc.clientHeight
+    return r > 2 ? clamp(sc.scrollTop / r) : null
+}
+
+const GRAIN_URI =
+    "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")"
+
+/**
+ * Scroll Progress Outline
+ * An "On this page" outline whose arrow rides the connecting path as the page scrolls.
+ * With Autoplay on, it walks itself down the outline whenever the page isn't driving it.
+ *
+ * @framerSupportedLayoutWidth any
+ * @framerSupportedLayoutHeight any
+ * @framerIntrinsicWidth 1200
+ * @framerIntrinsicHeight 800
+ */
+function __OriginkitBase_ScrollProgressOutline(props: any) {
+    props = withMovedControls(props)
+    const {
+        background = "#000000",
+        activeColor = "#E6E6E6",
+        textColor = "#767676",
+        lineColor = "#4D4D4D",
+        font,
+        title = "On this page",
+        items = ["Getting started","- Install the kit","- Add a block","- Configure props","Blocks","- Browse the grid","-- Open the inspector","Publish"],
+        size = 35,
+        speed = 11,
+        trigger = "scroll",
+        autoplay = true,
+        style,
+    } = props
+    const adv = { ...ADVANCED_DEFAULTS, ...(props.advanced ?? {}) }
+
+    const rootRef = useRef<HTMLDivElement>(null)
+    const overlayRef = useRef<HTMLDivElement>(null)
+    const arrowRef = useRef<SVGPolygonElement>(null)
+    const solidRef = useRef<SVGPathElement>(null)
+    const labelRefs = useRef<(HTMLDivElement | null)[]>([])
+    const nodeRefs = useRef<(SVGCircleElement | null)[]>([])
+    const [dims, setDims] = useState({ w: 1200, h: 800 })
+
+    const st = useRef<any>({
+        h: 0,
+        lastH: 0,
+        angle: null as number | null,
+        up: false,
+        lit: [] as number[],
+        over: 0,
+        overT: 0,
+        hoverRow: -1,
+        demoT: 0,
+        manualH: 0,
+        manualUntil: 0,
+        scroller: null,
+        scrollerAge: 999,
+        usingScroll: false,
+    })
+
+    useLayoutEffect(() => {
+        const el = rootRef.current
+        if (!el) return
+        const measure = () => {
+            const w = el.offsetWidth || 1200
+            const h = el.offsetHeight || 800
+            setDims((d) => (d.w === w && d.h === h ? d : { w, h }))
+        }
+        measure()
+        const ro = new ResizeObserver(measure)
+        ro.observe(el)
+        return () => ro.disconnect()
+    }, [])
+
+    const itemsKey = JSON.stringify(items ?? null)
+    const rows = useMemo(() => parseRows(items), [itemsKey])
+    const fontScale = clamp(fontPxOf(font?.fontSize) / 16, 0.25, 4)
+    const geo = buildGeo(rows, title, dims.w, dims.h, size, adv, fontScale)
+
+    const geoRef = useRef(geo)
+    geoRef.current = geo
+    const propsRef = useRef(props)
+    propsRef.current = props
+
+    useEffect(() => {
+        const target = RenderTarget.current()
+        if (target === RenderTarget.thumbnail || target === RenderTarget.export) return
+        const isCanvas = target === RenderTarget.canvas
+        const reduced =
+            typeof window !== "undefined" && window.matchMedia
+                ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                : false
+        let raf = 0
+        let last = -1
+        let visible = true
+        const tick = (now: number) => {
+            if (!visible) {
+                raf = 0
+                return
+            }
+            raf = requestAnimationFrame(tick)
+            const dt = last < 0 ? 0 : Math.min((now - last) / 1000, 1 / 20)
+            last = now
+            const p = propsRef.current
+            const g = geoRef.current
+            const a = { ...ADVANCED_DEFAULTS, ...(p.advanced ?? {}) }
+            const S = st.current
+            const N = g.N
+            if (!N) return
+            const M = N - 1
+            const rate = Math.max(0, p.speed ?? 50) / 50
+
+            let scrollP: number | null = null
+            if (!isCanvas && (p.trigger ?? "scroll") === "scroll") {
+                S.scrollerAge += dt
+                if (S.scrollerAge > 1) {
+                    S.scroller = findScroller(rootRef.current)
+                    S.scrollerAge = 0
+                }
+                scrollP = readScroll(S.scroller)
+            }
+            S.usingScroll = scrollP !== null
+
+            let target: number
+            const playing = (p.autoplay ?? true) || isCanvas
+            if (scrollP !== null) target = scrollP * M
+            // A click or wheel parks the arrow; with Autoplay off it stays parked for good
+            else if (now < S.manualUntil || !playing) target = S.manualH
+            else {
+                // Autoplay walks the demo; with it off the arrow holds where it is until someone drives it
+                if (!reduced) S.demoT += dt * rate
+                target = reduced ? 0 : demoH(S.demoT, M, a)
+            }
+
+            const hov = Math.max(0, a.hover ?? 50) / 50
+            S.over += (S.overT - S.over) * (1 - Math.exp(-dt / 0.12))
+            if (S.hoverRow >= 0 && S.hoverRow < N && hov > 0)
+                target += (S.hoverRow - target) * clamp((interactionOf(p).hoverPull / 100) * hov) * S.over
+            target = clamp(target, 0, M)
+
+            const tau = (Math.max(1, a.smoothMs) / 1000) * Math.min(3, 1 / Math.max(rate, 0.34))
+            if (reduced) S.h = target
+            else S.h += (target - S.h) * (1 - Math.exp(-dt / tau))
+            S.h = clamp(S.h, 0, M)
+
+            const dh = S.h - S.lastH
+            S.lastH = S.h
+            if (Math.abs(dh) > 1e-4) S.up = dh < 0
+
+            const s = hToS(g, S.h)
+            const pt = pointAt(g, s)
+            const ang = tangentAt(g, s, 5 * g.k) + (S.up ? Math.PI : 0)
+            if (S.angle == null || reduced) S.angle = ang
+            else {
+                let d = ang - S.angle
+                d = ((((d + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI
+                S.angle += d * (1 - Math.exp(-dt / Math.max(0.001, a.turnMs / 1000)))
+            }
+
+            const arrow = arrowRef.current
+            if (arrow)
+                arrow.setAttribute(
+                    "transform",
+                    `translate(${pt.x.toFixed(2)} ${pt.y.toFixed(2)}) rotate(${((S.angle * 180) / Math.PI).toFixed(2)})`
+                )
+            const solid = solidRef.current
+            if (solid) solid.setAttribute("stroke-dasharray", `${s.toFixed(2)} ${(g.total + 100).toFixed(0)}`)
+
+            const cur = currentIndex(g, s)
+            const fadeTau = Math.max(0.001, a.labelFadeMs / 1000 / 2.5)
+            const kFade = reduced ? 1 : 1 - Math.exp(-dt / fadeTau)
+            const cText = rgbOf(p.textColor ?? "#767676")
+            const cPassed = rgbOf(a.passedColor)
+            const cActive = rgbOf(p.activeColor ?? "#E6E6E6")
+            const cHead = rgbOf(a.headerColor)
+            const lineCol = p.lineColor ?? "#4D4D4D"
+            const bgCol = p.background ?? "#000000"
+            for (let i = 0; i < N; i++) {
+                const tgt = i === cur ? 1 : 0
+                if (S.lit[i] == null) S.lit[i] = tgt
+                S.lit[i] += (tgt - S.lit[i]) * kFade
+                let col = mixRgb(i < cur ? cPassed : cText, cActive, S.lit[i])
+                if (i === S.hoverRow && hov > 0)
+                    col = mixRgb(col, cHead, Math.min(1, 0.7 * hov) * S.over * (1 - S.lit[i]))
+                const el = labelRefs.current[i]
+                if (el) el.style.color = rgbCss(col)
+                const nd = nodeRefs.current[i]
+                if (nd) nd.setAttribute("fill", g.nodeLen[i] <= s + 0.5 ? lineCol : bgCol)
+            }
+        }
+        // Pause while off screen; resume without a dt jump.
+        const root = rootRef.current
+        const io =
+            root && typeof IntersectionObserver !== "undefined"
+                ? new IntersectionObserver(([e]) => {
+                      visible = e.isIntersecting
+                      if (visible && !raf) {
+                          last = -1
+                          raf = requestAnimationFrame(tick)
+                      }
+                  })
+                : null
+        if (io && root) io.observe(root)
+        raf = requestAnimationFrame(tick)
+        return () => {
+            cancelAnimationFrame(raf)
+            io?.disconnect()
+        }
+    }, [])
+
+    const rowAt = (x: number, y: number) => {
+        const g = geoRef.current
+        if (x < g.ox - 24 * g.k || x > g.right + 24 * g.k) return -1
+        const half = g.gap / 2
+        for (let i = 0; i < g.N; i++) if (Math.abs(y - g.nodes[i].y) < half) return i
+        return -1
+    }
+
+    const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        const S = st.current
+        const row = rowAt(e.nativeEvent.offsetX, e.nativeEvent.offsetY)
+        if (row >= 0) S.hoverRow = row
+        S.overT = row >= 0 ? 1 : 0
+        const clickable = row >= 0 && interactionOf(propsRef.current).click
+        if (overlayRef.current) overlayRef.current.style.cursor = clickable ? "pointer" : "default"
+    }
+    const onPointerLeave = () => {
+        st.current.overT = 0
+    }
+    const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        const S = st.current
+        const g = geoRef.current
+        const ia = interactionOf(propsRef.current)
+        if (!ia.click) return
+        const row = rowAt(e.nativeEvent.offsetX, e.nativeEvent.offsetY)
+        if (row < 0 || !g.N) return
+        const M = g.N - 1
+        if (S.usingScroll && S.scroller) {
+            const p = M > 0 ? row / M : 0
+            if (S.scroller === window) {
+                const de = document.scrollingElement || document.documentElement
+                window.scrollTo({ top: p * (de.scrollHeight - window.innerHeight), behavior: "smooth" })
+            } else {
+                const sc = S.scroller as HTMLElement
+                sc.scrollTo({ top: p * (sc.scrollHeight - sc.clientHeight), behavior: "smooth" })
+            }
+        } else {
+            S.manualH = row
+            S.manualUntil = performance.now() + Math.max(0, ia.hold) * 1000
+            S.demoT = demoTAt(row, M, { ...ADVANCED_DEFAULTS, ...(propsRef.current.advanced ?? {}) })
+        }
+    }
+    const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+        const S = st.current
+        const g = geoRef.current
+        const ia = interactionOf(propsRef.current)
+        if (S.usingScroll || !g.N || !ia.wheel) return
+        const a = { ...ADVANCED_DEFAULTS, ...(propsRef.current.advanced ?? {}) }
+        const now = performance.now()
+        const base = now < S.manualUntil ? S.manualH : S.h
+        S.manualH = clamp(base + e.deltaY / (g.gap * 2), 0, g.N - 1)
+        // The wheel always parked half a second shorter than a click
+        S.manualUntil = now + Math.max(0, ia.hold - 0.5) * 1000
+        S.demoT = demoTAt(S.manualH, g.N - 1, a)
+    }
+
+    // First paint from the current state
+    const S = st.current
+    const N = geo.N
+    const h0 = clamp(S.h, 0, Math.max(0, N - 1))
+    const s0 = hToS(geo, h0)
+    const p0 = pointAt(geo, s0)
+    const ang0 = S.angle ?? tangentAt(geo, s0, 5 * geo.k)
+    const cur0 = currentIndex(geo, s0)
+    const cTextR = rgbOf(textColor)
+    const cPassedR = rgbOf(adv.passedColor)
+    const cActiveR = rgbOf(activeColor)
+
+    const k = geo.k
+    const AW = adv.arrowWidth * k
+    const AL = adv.arrowLength * k
+    const notch = clamp(adv.arrowNotch / 100, 0, 0.8) * AL
+    const arrowPts = `0,${(AL * 0.5).toFixed(2)} ${(AW / 2).toFixed(2)},${(-AL * 0.5).toFixed(2)} 0,${(-AL * 0.5 + notch).toFixed(2)} ${(-AW / 2).toFixed(2)},${(-AL * 0.5).toFixed(2)}`
+
+    const fontStyle: any = { ...(font ?? {}) }
+    if (!fontStyle.fontFamily) fontStyle.fontFamily = "Inter, system-ui, -apple-system, sans-serif"
+    const iconX = geo.ox - 9 * k
+    const iconW = adv.iconWidth * k
+    const iconStroke = Math.max(1, 2 * k)
+    const textX0 = geo.ox + adv.textGap * k
+
+    return (
+        <div
+            ref={rootRef}
+            style={{
+                position: "relative",
+                width: "100%",
+                height: "100%",
+                minWidth: 1200,
+                minHeight: 800,
+                ...style,
+                background,
+                overflow: "hidden",
+                isolation: "isolate",
+                userSelect: "none",
+            }}
+        >
+            <svg
+                width={dims.w}
+                height={dims.h}
+                style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+            >
+                <g stroke={adv.headerColor} strokeWidth={iconStroke} strokeLinecap="round">
+                    <line x1={iconX} y1={geo.oy - 6 * k} x2={iconX + iconW} y2={geo.oy - 6 * k} />
+                    <line x1={iconX} y1={geo.oy} x2={iconX + iconW * 0.7} y2={geo.oy} />
+                    <line x1={iconX} y1={geo.oy + 6 * k} x2={iconX + iconW} y2={geo.oy + 6 * k} />
+                </g>
+                <path
+                    d={geo.d}
+                    fill="none"
+                    stroke={adv.dashColor}
+                    strokeWidth={Math.max(0.75, adv.dashWidth * 0.75 * k)}
+                    strokeDasharray={`${Math.max(1, adv.dashLength * k)} ${Math.max(1, adv.dashGap * k)}`}
+                />
+                <path
+                    ref={solidRef}
+                    d={geo.d}
+                    fill="none"
+                    stroke={lineColor}
+                    strokeWidth={Math.max(1, adv.lineWidth * k)}
+                    strokeLinecap="butt"
+                    strokeLinejoin="miter"
+                    strokeDasharray={`${s0.toFixed(2)} ${(geo.total + 100).toFixed(0)}`}
+                />
+                {geo.nodes.map((n, i) => (
+                    <circle
+                        key={i}
+                        ref={(el) => {
+                            nodeRefs.current[i] = el
+                        }}
+                        cx={n.x}
+                        cy={n.y}
+                        r={Math.max(1.5, (adv.nodeSize * k) / 2)}
+                        fill={geo.nodeLen[i] <= s0 + 0.5 ? lineColor : background}
+                        stroke={lineColor}
+                        strokeWidth={Math.max(1, 1.5 * k)}
+                    />
+                ))}
+                <polygon
+                    ref={arrowRef}
+                    points={arrowPts}
+                    fill={adv.arrowColor}
+                    transform={`translate(${p0.x.toFixed(2)} ${p0.y.toFixed(2)}) rotate(${((ang0 * 180) / Math.PI).toFixed(2)})`}
+                />
+            </svg>
+            <div
+                style={{
+                    ...fontStyle,
+                    position: "absolute",
+                    left: textX0,
+                    top: geo.oy,
+                    transform: "translateY(-50%)",
+                    fontSize: geo.fs * (adv.headerSize / 100),
+                    fontWeight: adv.headerWeight,
+                    lineHeight: 1.2,
+                    whiteSpace: "nowrap",
+                    color: adv.headerColor,
+                    pointerEvents: "none",
+                }}
+            >
+                {title}
+            </div>
+            {rows.map((r, i) => {
+                const n = geo.nodes[i]
+                if (!n) return null
+                const lit = i === cur0 ? 1 : 0
+                const col = mixRgb(i < cur0 ? cPassedR : cTextR, cActiveR, lit)
+                return (
+                    <div
+                        key={i}
+                        ref={(el) => {
+                            labelRefs.current[i] = el
+                        }}
+                        style={{
+                            fontWeight: 400,
+                            ...fontStyle,
+                            position: "absolute",
+                            left: n.x + adv.textGap * k,
+                            top: n.y,
+                            transform: "translateY(-50%)",
+                            fontSize: geo.fs,
+                            lineHeight: 1.2,
+                            whiteSpace: "nowrap",
+                            color: rgbCss(col),
+                            pointerEvents: "none",
+                        }}
+                    >
+                        {r.title}
+                    </div>
+                )
+            })}
+            {adv.grain > 0 && (
+                <div
+                    style={{
+                        position: "absolute",
+                        inset: 0,
+                        backgroundImage: GRAIN_URI,
+                        backgroundSize: "160px 160px",
+                        opacity: clamp(adv.grain / 100) * 0.35,
+                        mixBlendMode: "overlay",
+                        pointerEvents: "none",
+                    }}
+                />
+            )}
+            {adv.vignette > 0 && (
+                <div
+                    style={{
+                        position: "absolute",
+                        inset: 0,
+                        background:
+                            "radial-gradient(ellipse at center, rgba(0,0,0,0) 50%, rgba(0,0,0,0.9) 100%)",
+                        opacity: clamp(adv.vignette / 100),
+                        pointerEvents: "none",
+                    }}
+                />
+            )}
+            <div
+                ref={overlayRef}
+                onPointerMove={onPointerMove}
+                onPointerLeave={onPointerLeave}
+                onPointerDown={onPointerDown}
+                onWheel={onWheel}
+                style={{ position: "absolute", inset: 0 }}
+            />
+        </div>
+    )
+}
+
+
+
+// Defaults from your tweaks in the Originkit inspector.
+ScrollProgressOutline.defaultProps = {
+    ...ScrollProgressOutline.defaultProps,
+    ...{
+    "items": [
+        "Getting started",
+        "- Install the kit",
+        "- Add a block",
+        "- Configure props",
+        "Blocks",
+        "- Browse the grid",
+        "-- Open the inspector",
+        "Publish",
+        "live",
+        "livelander"
+    ],
+    "size": 64,
+    "speed": 100,
+    "autoplay": false
+},
+}
+
+const __originkitPresetProps = {
+  "background": "#00000000",
+  "size": 64
+};
+
+export default function ScrollProgressOutline(props: Record<string, unknown>) {
+  return <__OriginkitBase_ScrollProgressOutline {...(__originkitPresetProps as Record<string, unknown>)} {...props} />;
+}
+
+=============================
+
+/* eslint-disable */
+// Button Morph Card — Originkit
+
+// Delivered by Originkit · stack: nextjs
+"use client";
+
+const RenderTarget = {
+  current: () => "preview",
+  hasRestrictions: () => false,
+  canvas: "canvas",
+  export: "export",
+  preview: "preview",
+  thumbnail: "thumbnail",
+};
+
+// Delivered by Originkit · stack: framer
+// Paste into a Framer code component. Property controls included.
+import * as React from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+/**
+ * Button Morph Card
+ *
+ * A trigger pill that grows into a card and shrinks back: one container
+ * interpolates its box (position, width, height, radius, fill) between the
+ * pill and the card, the label glides from the pill's centre to the card's
+ * title slot at a constant size, and the card body is clipped inside the box
+ * and fades in/out with a blur. Connect any card to the Card slot; empty, a
+ * built-in release card or confirm dialog is drawn.
+ *
+ * @framerSupportedLayoutWidth any
+ * @framerSupportedLayoutHeight any
+ * @framerIntrinsicWidth 1200
+ * @framerIntrinsicHeight 800
+ */
+
+/** Tuning values. Stripped at publish; the tuned values are baked in here. */
+const ADVANCED_DEFAULTS = {
+    hover: 50,
+    grain: 0,
+    vignette: 0,
+    startDelay: 330,
+    holdMs: 2600,
+    closeMs: 200,
+    restMs: 1300,
+    openX1: 22,
+    openY1: 100,
+    openX2: 36,
+    openY2: 100,
+    closeX1: 65,
+    closeY1: 0,
+    closeX2: 35,
+    closeY2: 100,
+    bodyStart: 35,
+    blurPx: 6,
+    bodyScale: 92,
+    labelLead: 50,
+    pillHeight: 46,
+    pillPadX: 19,
+    centerY: 49,
+    cardPad: 35,
+    titleY: 48,
+    routeProgress: 50,
+    rollMs: 600,
+    tiltDeg: 3,
+    magnet: 8,
+    glow: 7,
+    borderColor: "#2C3038",
+    borderWidth: 1,
+    mutedColor: "#998989",
+    dashColor: "#7A6A69",
+    closeFill: "#45484B",
+    closeIcon: "#B9B5B5",
+    statusColor: "#3CC65A",
+    dangerColor: "#B94C49",
+}
+
+// ── moved controls (builder) ──
+/**
+ * Controls moved in the builder: into Advanced, out of it, or into groups of
+ * their own. The code reads each one where it was first written, so the props
+ * are put back in that shape before anything reads them.
+ */
+const MOVED_CONTROLS: { into: Record<string, string>; out: Record<string, string> } = {"into":{},"out":{"hover":"advanced"}}
+const GROUP_FALLBACKS: Record<string, any> = { advanced: ADVANCED_DEFAULTS }
+function withMovedControls(props: any): any {
+    const out = { ...props }
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.into)) out[k] = props?.[g]?.[k] ?? GROUP_FALLBACKS[g]?.[k]
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.out)) {
+        if (out[k] !== undefined) out[g] = { ...(out[g] ?? {}), [k]: out[k] }
+    }
+    return out
+}
+// ── /moved controls ──
+
+const RELEASE = { w: 587, h: 403 }
+const CONFIRM = { w: 565, h: 272 }
+const ROUTE = { ax: 47, ay: 178, cx: 293.5, cy: 178, bx: 540, by: 178 }
+const STAGES = [ROUTE.ax, ROUTE.cx, ROUTE.bx]
+const ROUTE_D = `M${ROUTE.ax} ${ROUTE.ay} Q${ROUTE.cx} ${ROUTE.cy} ${ROUTE.bx} ${ROUTE.by}`
+const COLUMN = Array.from({ length: 20 }, (_, i) => i)
+const REF_SIZE = 516
+const GRAIN_URL = `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")`
+
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v)
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+function smoothstep(a: number, b: number, x: number) {
+    if (a === b) return x >= b ? 1 : 0
+    const t = clamp((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+}
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3)
+
+function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+    x1 = clamp(x1, 0, 1)
+    x2 = clamp(x2, 0, 1)
+    const cx = 3 * x1,
+        bx = 3 * (x2 - x1) - cx,
+        ax = 1 - cx - bx
+    const cy = 3 * y1,
+        by = 3 * (y2 - y1) - cy,
+        ay = 1 - cy - by
+    const sx = (t: number) => ((ax * t + bx) * t + cx) * t
+    const sy = (t: number) => ((ay * t + by) * t + cy) * t
+    const dx = (t: number) => (3 * ax * t + 2 * bx) * t + cx
+    return (x: number) => {
+        if (x <= 0) return 0
+        if (x >= 1) return 1
+        let t = x
+        for (let i = 0; i < 8; i++) {
+            const err = sx(t) - x
+            if (Math.abs(err) < 1e-5 && t >= 0 && t <= 1) return sy(t)
+            const d = dx(t)
+            if (Math.abs(d) < 1e-6) break
+            t -= err / d
+        }
+        let lo = 0,
+            hi = 1
+        t = x
+        for (let i = 0; i < 40; i++) {
+            const v = sx(t)
+            if (Math.abs(v - x) < 1e-5) break
+            if (v < x) lo = t
+            else hi = t
+            t = (lo + hi) / 2
+        }
+        return sy(t)
+    }
+}
+
+const COLOR_CACHE = new Map<string, number[]>()
+function parseColor(c: string): number[] {
+    const key = String(c || "")
+    const hit = COLOR_CACHE.get(key)
+    if (hit) return hit
+    let out = [0, 0, 0, 1]
+    const s = key.trim()
+    if (s.startsWith("#")) {
+        let h = s.slice(1)
+        if (h.length === 3 || h.length === 4) h = h.split("").map((ch) => ch + ch).join("")
+        const n = (i: number) => parseInt(h.slice(i, i + 2), 16)
+        if (h.length >= 6) out = [n(0), n(2), n(4), h.length === 8 ? n(6) / 255 : 1]
+    } else {
+        const m = s.match(/[\d.]+/g)
+        if (m && m.length >= 3) out = [+m[0], +m[1], +m[2], m.length > 3 ? +m[3] : 1]
+    }
+    COLOR_CACHE.set(key, out)
+    return out
+}
+/** Placement: X / Y Offset as a share of the frame, moving the pill and card only. */
+const DEFAULT_PLACEMENT = { x: 0, y: 0 }
+
+/** One named slot per icon, so an upload replaces only the icon it is named for. */
+const DEFAULT_ICONS = {
+    marker: undefined as any,
+    markerY: 0,
+    regions: undefined as any,
+    regionsY: 0,
+    close: undefined as any,
+    closeY: 0,
+    tint: true,
+}
+
+/** Words on the built-in Release card. */
+const DEFAULT_RELEASE_TEXT = {
+    project: "originkit-web",
+    commit: "main · 8f3c2a1",
+    stage1: "Build",
+    stage1Note: "0:42",
+    stage2: "Checks",
+    stage2Note: "14 of 21 passed",
+    stage3: "Live",
+    stage3Note: "Queued",
+    status: "Checks running",
+    countLabel: "Live in",
+    count: 36,
+    countUnit: "sec",
+    regions: "3 regions",
+    tag: "PR #418",
+}
+
+/** Words on the built-in Confirm card. */
+const DEFAULT_CONFIRM_TEXT = {
+    message: ["Every deployment and preview URL goes with", "it. This cannot be undone."],
+    cancel: "Keep it",
+    confirm: "Delete",
+}
+
+/**
+ * Size and weight of each kind of text on the built-in cards, one panel group
+ * per role (repoFont, stepFont ...). Sizes are px at the default Size (516)
+ * and scale with it, as the label does. Weights are strings because the panel
+ * drops numeric Enum options.
+ */
+const DEFAULT_TEXT_FONTS = {
+    repo: { size: 19, weight: "500" },
+    step: { size: 21, weight: "600" },
+    note: { size: 18, weight: "400" },
+    status: { size: 19, weight: "600" },
+    count: { size: 25, weight: "600" },
+    regions: { size: 19, weight: "500" },
+    tag: { size: 27, weight: "700" },
+    message: { size: 22, weight: "400" },
+    cancel: { size: 22, weight: "500" },
+    confirm: { size: 22, weight: "400" },
+}
+type TextRole = keyof typeof DEFAULT_TEXT_FONTS
+const WEIGHTS = ["100", "200", "300", "400", "500", "600", "700", "800", "900"]
+const WEIGHT_TITLES = ["Thin", "Extra Light", "Light", "Regular", "Medium", "Semibold", "Bold", "Extra Bold", "Black"]
+const wt = (v: any) => clamp(Number(v) || 400, 100, 900)
+
+function mixColor(a: string, b: string, t: number) {
+    const A = parseColor(a),
+        B = parseColor(b)
+    return `rgba(${Math.round(lerp(A[0], B[0], t))},${Math.round(lerp(A[1], B[1], t))},${Math.round(lerp(A[2], B[2], t))},${lerp(A[3], B[3], t).toFixed(3)})`
+}
+
+function localPoint(e: any, root: HTMLElement | null) {
+    let x = e.nativeEvent.offsetX
+    let y = e.nativeEvent.offsetY
+    let el: any = e.target
+    while (el && el !== root) {
+        if (el instanceof HTMLElement) {
+            x += el.offsetLeft
+            y += el.offsetTop
+            el = el.offsetParent
+        } else {
+            el = el.parentElement
+        }
+    }
+    return { x, y }
+}
+
+const IMG_STATE = new Map<string, "ok" | "err">()
+function useLoaded(src?: string) {
+    const [, force] = useState(0)
+    useEffect(() => {
+        if (!src || IMG_STATE.has(src)) return
+        let live = true
+        const im = new Image()
+        im.onload = () => {
+            IMG_STATE.set(src, "ok")
+            if (live) force((n) => n + 1)
+        }
+        im.onerror = () => {
+            IMG_STATE.set(src, "err")
+            if (live) force((n) => n + 1)
+        }
+        im.src = src
+        return () => {
+            live = false
+        }
+    }, [src])
+    return !!src && IMG_STATE.get(src) === "ok"
+}
+
+// An image control's value is a URL string or a { src } object.
+const imageOf = (v: any): string | undefined => (typeof v === "string" ? v : v?.src) || undefined
+
+function Pic(props: any) {
+    const { img, tint, color, w, h, children } = props
+    const src: string | undefined = img?.src
+    // Spans the icon's own slack in its box: -250 bottom edge flush, 250 top edge flush, 0 centred.
+    const pos = `50% ${50 - ((img?.offsetY ?? 0) / 250) * 50}%`
+    const ok = useLoaded(src)
+    if (src && ok) {
+        if (tint) {
+            const url = `url("${src}")`
+            return (
+                <div
+                    style={{
+                        width: w,
+                        height: h,
+                        backgroundColor: color,
+                        WebkitMaskImage: url,
+                        maskImage: url,
+                        WebkitMaskSize: "contain",
+                        maskSize: "contain",
+                        WebkitMaskRepeat: "no-repeat",
+                        maskRepeat: "no-repeat",
+                        WebkitMaskPosition: pos,
+                        maskPosition: pos,
+                    }}
+                />
+            )
+        }
+        return <img src={src} alt="" draggable={false} style={{ width: w, height: h, objectFit: "contain", objectPosition: pos, display: "block" }} />
+    }
+    return <>{children}</>
+}
+
+function CloseGlyph({ size, color }: any) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 14 14" fill="none" style={{ display: "block" }}>
+            <path d="M2 2L12 12M12 2L2 12" stroke={color} strokeWidth={2.4} strokeLinecap="round" />
+        </svg>
+    )
+}
+
+function Txt(props: any) {
+    const { x, y, u, align = "left", size, weight = 400, color, tracking = 0, ff, children } = props
+    const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0"
+    return (
+        <div
+            style={{
+                position: "absolute",
+                left: x * u,
+                top: y * u,
+                transform: `translate(${tx}, -50%)`,
+                fontFamily: ff,
+                fontSize: size * u,
+                fontWeight: weight,
+                color,
+                letterSpacing: `${tracking}em`,
+                lineHeight: 1,
+                whiteSpace: "nowrap",
+            }}
+        >
+            {children}
+        </div>
+    )
+}
+
+const BUTTON_RESET: React.CSSProperties = {
+    border: "none",
+    padding: 0,
+    margin: 0,
+    background: "transparent",
+    appearance: "none",
+    cursor: "pointer",
+    display: "grid",
+    placeItems: "center",
+    position: "absolute",
+}
+
+function details(rollP: number, adv: any, target: number[]) {
+    const r = easeOutCubic(clamp(rollP, 0, 1))
+    // Each digit rolls over 1/1.2 of the roll, staggered so the LAST one lands
+    // exactly at rollP = 1. A fixed 0.2 step per digit left a third digit at
+    // 0.8 of its roll when the roll stopped: parked 0.08 of a slot high, and
+    // still mid-swing. One and two digits keep their 0.2 step, as before.
+    const step = 0.2 / Math.max(1, target.length - 1)
+    const digits = target.map((d, i) => d + 10 * (1 - easeOutCubic(clamp(rollP * 1.2 - i * step, 0, 1))))
+    const prog = clamp(adv.routeProgress, 0, 100) * r
+    const t = prog / 100
+    const x = (1 - t) * (1 - t) * ROUTE.ax + 2 * (1 - t) * t * ROUTE.cx + t * t * ROUTE.bx
+    const y = (1 - t) * (1 - t) * ROUTE.ay + 2 * (1 - t) * t * ROUTE.cy + t * t * ROUTE.by
+    const dx = 2 * (1 - t) * (ROUTE.cx - ROUTE.ax) + 2 * t * (ROUTE.bx - ROUTE.cx)
+    const dy = 2 * (1 - t) * (ROUTE.cy - ROUTE.ay) + 2 * t * (ROUTE.by - ROUTE.cy)
+    return { digits, prog, x, y, ang: Math.atan2(dy, dx) }
+}
+
+function ReleaseBody(props: any) {
+    const { u, ff, c, adv, pic, tint, t, ty, digits, init, digitRefs, solidRef, markerRef, onClose } = props
+    // Stages the run has reached at rest: filled; the rest hollow.
+    const reached = (x: number) => (x - ROUTE.ax) / (ROUTE.bx - ROUTE.ax) <= clamp(adv.routeProgress, 0, 100) / 100 + 0.001
+    return (
+        <>
+            <svg
+                width={RELEASE.w * u}
+                height={RELEASE.h * u}
+                viewBox={`0 0 ${RELEASE.w} ${RELEASE.h}`}
+                style={{ position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none" }}
+            >
+                <path d={ROUTE_D} fill="none" stroke={adv.dashColor} strokeWidth={3} strokeDasharray="2 7" strokeLinecap="round" />
+                <path ref={solidRef} d={ROUTE_D} fill="none" stroke={c.text} strokeWidth={3} strokeLinecap="round" pathLength={100} strokeDasharray={`${init.prog} 100`} />
+                {STAGES.map((x, i) =>
+                    reached(x) ? (
+                        <circle key={i} cx={x} cy={ROUTE.ay} r={6} fill={c.text} />
+                    ) : (
+                        <circle key={i} cx={x} cy={ROUTE.ay} r={6} fill={c.card} stroke={adv.dashColor} strokeWidth={2.5} />
+                    ),
+                )}
+            </svg>
+            <button
+                aria-label="Close"
+                onClick={onClose}
+                style={{
+                    ...BUTTON_RESET,
+                    left: (542 - 21.5) * u,
+                    top: (44 - 21.5) * u,
+                    width: 43 * u,
+                    height: 43 * u,
+                    borderRadius: "50%",
+                    background: adv.closeFill,
+                }}
+            >
+                <Pic img={pic("close")} tint={tint} color={adv.closeIcon} w={14 * u} h={14 * u}>
+                    <CloseGlyph size={14 * u} color={adv.closeIcon} />
+                </Pic>
+            </button>
+            <Txt x={35} y={104} u={u} ff={ff} size={ty.repo.size} weight={wt(ty.repo.weight)} color={adv.mutedColor}>{t.project}</Txt>
+            <Txt x={552} y={104} u={u} ff={ff} size={ty.repo.size} weight={wt(ty.repo.weight)} color={adv.mutedColor} tracking={0.02} align="right">{t.commit}</Txt>
+            <div
+                ref={markerRef}
+                style={{
+                    position: "absolute",
+                    left: init.x * u,
+                    top: init.y * u,
+                    width: 22 * u,
+                    height: 22 * u,
+                    transform: `translate(-50%, -50%) rotate(${init.ang}rad)`,
+                    pointerEvents: "none",
+                }}
+            >
+                {pic("marker") ? (
+                    // An uploaded marker sits on a card-coloured disc, as the built-in ring does, so the
+                    // progress line and the stage dot it passes over never show through the icon.
+                    <>
+                        <svg width={22 * u} height={22 * u} viewBox="0 0 22 22" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+                            <circle cx={11} cy={11} r={12} fill={c.card} />
+                            <circle cx={11} cy={11} r={12} fill={c.text} opacity={0.18} />
+                        </svg>
+                        <div style={{ position: "absolute", left: 4 * u, top: 4 * u }}>
+                            <Pic img={pic("marker")} tint={tint} color={c.text} w={14 * u} h={14 * u} />
+                        </div>
+                    </>
+                ) : (
+                    <svg width={22 * u} height={22 * u} viewBox="0 0 22 22" style={{ display: "block", overflow: "visible" }}>
+                        <circle cx={11} cy={11} r={10} fill={c.text} opacity={0.18} />
+                        <circle cx={11} cy={11} r={5.5} fill={c.card} stroke={c.text} strokeWidth={3} />
+                    </svg>
+                )}
+            </div>
+            <Txt x={35} y={222} u={u} ff={ff} size={ty.step.size} weight={wt(ty.step.weight)} color={c.text}>{t.stage1}</Txt>
+            <Txt x={293.5} y={222} u={u} ff={ff} size={ty.step.size} weight={wt(ty.step.weight)} color={c.text} align="center">{t.stage2}</Txt>
+            <Txt x={552} y={222} u={u} ff={ff} size={ty.step.size} weight={wt(ty.step.weight)} color={adv.mutedColor} align="right">{t.stage3}</Txt>
+            <Txt x={35} y={250} u={u} ff={ff} size={ty.note.size} weight={wt(ty.note.weight)} color={adv.mutedColor}>{t.stage1Note}</Txt>
+            <Txt x={293.5} y={250} u={u} ff={ff} size={ty.note.size} weight={wt(ty.note.weight)} color={adv.mutedColor} align="center">{t.stage2Note}</Txt>
+            <Txt x={552} y={250} u={u} ff={ff} size={ty.note.size} weight={wt(ty.note.weight)} color={adv.mutedColor} align="right">{t.stage3Note}</Txt>
+            <div
+                style={{
+                    position: "absolute",
+                    left: 35 * u,
+                    top: 311 * u - 4 * u,
+                    width: 8 * u,
+                    height: 8 * u,
+                    borderRadius: "50%",
+                    background: adv.statusColor,
+                }}
+            />
+            <Txt x={49} y={311} u={u} ff={ff} size={ty.status.size} weight={wt(ty.status.weight)} color={adv.statusColor}>{t.status}</Txt>
+            <div
+                style={{
+                    position: "absolute",
+                    left: 35 * u,
+                    top: 351 * u,
+                    transform: "translateY(-50%)",
+                    fontFamily: ff,
+                    fontSize: ty.count.size * u,
+                    fontWeight: wt(ty.count.weight),
+                    color: c.text,
+                    lineHeight: "1.15em",
+                    whiteSpace: "nowrap",
+                    display: "flex",
+                }}
+            >
+                <span>{t.countLabel}&nbsp;</span>
+                {digits.map((_: number, i: number) => (
+                    <span key={i} style={{ display: "inline-block", height: "1.15em", overflow: "hidden" }}>
+                        <span
+                            ref={(el) => {
+                                digitRefs.current[i] = el
+                            }}
+                            style={{ display: "block", transform: `translateY(${-init.digits[i] * 1.15}em)` }}
+                        >
+                            {COLUMN.map((n) => (
+                                <span key={n} style={{ display: "block", height: "1.15em" }}>
+                                    {n % 10}
+                                </span>
+                            ))}
+                        </span>
+                    </span>
+                ))}
+                <span>&nbsp;{t.countUnit}</span>
+            </div>
+            <div
+                style={{
+                    position: "absolute",
+                    left: 552 * u,
+                    top: 320 * u,
+                    transform: "translate(-100%, -50%)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6 * u,
+                    color: adv.mutedColor,
+                    fontFamily: ff,
+                    fontSize: ty.regions.size * u,
+                    fontWeight: wt(ty.regions.weight),
+                    lineHeight: 1,
+                    whiteSpace: "nowrap",
+                }}
+            >
+                <Pic img={pic("regions")} tint={tint} color={adv.mutedColor} w={16 * u} h={16 * u}>
+                    <svg width={16 * u} height={16 * u} viewBox="0 0 16 16" fill="none" stroke={adv.mutedColor} strokeWidth={1.5} style={{ display: "block" }}>
+                        <circle cx="8" cy="8" r="6.5" />
+                        <path d="M1.5 8h13M8 1.5c1.8 1.9 2.7 4 2.7 6.5S9.8 12.6 8 14.5C6.2 12.6 5.3 10.5 5.3 8S6.2 3.4 8 1.5z" />
+                    </svg>
+                </Pic>
+                <span>{t.regions}</span>
+            </div>
+            <Txt x={552} y={356} u={u} ff={ff} size={ty.tag.size} weight={wt(ty.tag.weight)} color={c.text} align="right">{t.tag}</Txt>
+        </>
+    )
+}
+
+function ConfirmBody(props: any) {
+    const { u, ff, c, adv, pic, tint, t, ty, onClose } = props
+    // Two lines fit above the buttons; empty rows are skipped rather than left as gaps.
+    const lines = (Array.isArray(t.message) ? t.message : []).filter((l: any) => typeof l === "string" && l.trim()).slice(0, 2)
+    return (
+        <>
+            <button aria-label="Close" onClick={onClose} style={{ ...BUTTON_RESET, left: (520 - 17) * u, top: (44 - 17) * u, width: 34 * u, height: 34 * u }}>
+                <Pic img={pic("close")} tint={tint} color={adv.mutedColor} w={15 * u} h={15 * u}>
+                    <CloseGlyph size={15 * u} color={adv.mutedColor} />
+                </Pic>
+            </button>
+            {lines.map((line: string, i: number) => (
+                <Txt key={i} x={33} y={105 + 34 * i} u={u} ff={ff} size={ty.message.size} weight={wt(ty.message.weight)} color={adv.mutedColor}>
+                    {line}
+                </Txt>
+            ))}
+            <button
+                onClick={onClose}
+                style={{
+                    ...BUTTON_RESET,
+                    left: 33 * u,
+                    top: 187 * u,
+                    width: 244 * u,
+                    height: 53 * u,
+                    fontFamily: ff,
+                    fontSize: ty.cancel.size * u,
+                    fontWeight: wt(ty.cancel.weight),
+                    color: c.text,
+                }}
+            >
+                {t.cancel}
+            </button>
+            <button
+                onClick={onClose}
+                style={{
+                    ...BUTTON_RESET,
+                    left: 289 * u,
+                    top: 187 * u,
+                    width: 243 * u,
+                    height: 53 * u,
+                    borderRadius: 26.5 * u,
+                    background: adv.dangerColor,
+                    fontFamily: ff,
+                    fontSize: ty.confirm.size * u,
+                    fontWeight: wt(ty.confirm.weight),
+                    color: "#F4F1EE",
+                }}
+            >
+                {t.confirm}
+            </button>
+        </>
+    )
+}
+
+function geometry(P: any, W: number, H: number, slotW: number, slotH: number) {
+    // "flight" is the old name of the release card; saved instances still say it.
+    const kind = P.hasSlot ? "slot" : P.preset === "confirm" ? "confirm" : "release"
+    const ref = kind === "confirm" ? CONFIRM : RELEASE
+    const aspect = ref.w / ref.h
+    const s = Math.max(160, Math.min(P.size, W * 0.9, H * 0.86 * aspect))
+    const k = s / REF_SIZE
+    const unit = s / ref.w
+    let cw = s,
+        ch = s / aspect
+    if (kind === "slot" && slotW > 4 && slotH > 4) {
+        cw = slotW
+        ch = slotH
+    }
+    return { kind, s, k, unit, cw, ch, W, H }
+}
+
+function frame(e: number, g: any, P: any, st: any) {
+    const adv = P.adv
+    const ph = adv.pillHeight * g.k
+    const pw = st.lw + 2 * adv.pillPadX * g.k
+    const bw = lerp(pw, g.cw, e)
+    const bh = lerp(ph, g.ch, e)
+    const rc = ((clamp(P.rounded, 0, 100) / 100) * Math.min(g.cw, g.ch)) / 2
+    const r = Math.max(0, Math.min(lerp(rc, bh / 2, smoothstep(ph * 1.6, ph, bh)), bw / 2, bh / 2))
+    const cx = g.W / 2 + (P.pl.x / 100) * g.W
+    const cy = (g.H * clamp(adv.centerY, 0, 100)) / 100 + (P.pl.y / 100) * g.H
+    const hk = Math.max(0, adv.hover) / 50
+    const ov = st.ov * hk
+    const nx = clamp((st.sx - cx) / Math.max(1, g.cw / 2), -1, 1)
+    const ny = clamp((st.sy - cy) / Math.max(1, g.ch / 2), -1, 1)
+    const reach = adv.magnet * g.k * (1 - e) * ov
+    const mx = nx * reach
+    const my = ny * reach
+    const tilt = adv.tiltDeg * ov * e
+    const sc = 1 + 0.04 * ov * (1 - e) - 0.03 * st.press * hk * (1 - e * 0.7)
+    const left = cx - bw / 2
+    const top = cy - bh / 2
+
+    const b = smoothstep(clamp(adv.bodyStart, 0, 99) / 100, 1, e)
+    const bs = clamp(adv.bodyScale, 10, 100) / 100
+
+    const lead = clamp(adv.labelLead / 100, 0.1, 1)
+    const el = P.labelInCard ? smoothstep(0.08, lead, e) : 0
+    const lx = lerp((bw - st.lw) / 2, adv.cardPad * g.unit, el)
+    const ly = lerp((bh - st.lh) / 2, adv.titleY * g.unit - st.lh / 2, el)
+    const lo = P.labelInCard ? 1 : 1 - smoothstep(0.1, 0.4, e)
+
+    const hx = st.sx - (left + mx)
+    const hy = st.sy - (top + my)
+    const R = Math.max(bw, bh) * 0.6
+
+    return {
+        b,
+        box: {
+            left: `${left}px`,
+            top: `${top}px`,
+            width: `${bw}px`,
+            height: `${bh}px`,
+            borderRadius: `${r}px`,
+            background: mixColor(P.colors.button, P.colors.card, e),
+            boxShadow: adv.borderWidth > 0 ? `inset 0 0 0 ${adv.borderWidth}px ${adv.borderColor}` : "none",
+            transform: `translate(${mx}px, ${my}px) perspective(1400px) rotateX(${-ny * tilt}deg) rotateY(${nx * tilt}deg) scale(${sc})`,
+            cursor: e < 0.5 ? "pointer" : "default",
+        },
+        body: {
+            left: `${(bw - g.cw) / 2}px`,
+            top: `${(bh - g.ch) / 2}px`,
+            width: `${g.cw}px`,
+            height: `${g.ch}px`,
+            opacity: `${b}`,
+            filter: `blur(${(adv.blurPx * g.k * (1 - b)).toFixed(2)}px)`,
+            transform: `scale(${lerp(bs, 1, b)})`,
+            pointerEvents: b > 0.6 ? "auto" : "none",
+        },
+        label: {
+            defaultValue: "Ship v2.4",
+            transform: `translate(${lx}px, ${ly}px)`,
+            opacity: `${lo}`,
+        },
+        hl: {
+            background: `radial-gradient(${R}px circle at ${hx}px ${hy}px, rgba(255,255,255,${((adv.glow / 100) * ov).toFixed(3)}), rgba(255,255,255,0))`,
+        },
+    }
+}
+
+function __OriginkitBase_ButtonMorphCard(props: any) {
+    props = withMovedControls(props)
+    const {
+        size = 516,
+        label = "Ship v2.4",
+        font = { fontFamily: "Inter", fontWeight: 500, fontSize: 20, letterSpacing: "-0.01em", lineHeight: "1.2em" },
+        colors = {},
+        card,
+        preset = "release",
+        labelInCard = true,
+        duration = 340,
+        rounded = 16,
+        autoplay = true,
+        icons,
+        releaseText,
+        confirmText,
+        placement,
+        style,
+    } = props
+    const background = props.background || "#000000"
+    const adv = { ...ADVANCED_DEFAULTS, ...(props.advanced ?? {}) }
+    // The card's secondary and status text colours sit in Colors on the panel.
+    if (colors.muted) adv.mutedColor = colors.muted
+    if (colors.status) adv.statusColor = colors.status
+    const ty = {} as Record<TextRole, { size: number; weight: string }>
+    for (const k of Object.keys(DEFAULT_TEXT_FONTS) as TextRole[]) ty[k] = { ...DEFAULT_TEXT_FONTS[k], ...props[`${k}Font`] }
+    const pl = { ...DEFAULT_PLACEMENT, ...placement }
+    const c = {
+        button: colors.button || "#1A1D23",
+        text: colors.text || "#D9D8D6",
+        card: colors.card || "#1A1D23",
+    }
+    const slot: any = Array.isArray(card) ? card[0] : card
+    const hasSlot = React.isValidElement(slot)
+    const ff = font?.fontFamily ?? "Inter"
+    const fs = parseFloat(String(font?.fontSize ?? 20)) || 20
+
+    const ic = { ...DEFAULT_ICONS, ...icons }
+    const tint = ic.tint
+    // Each slot draws only its own upload; an empty slot keeps the built-in glyph.
+    const pic = (k: "marker" | "regions" | "close") => {
+        const src = imageOf(ic[k])
+        return src ? { src, offsetY: (ic as any)[`${k}Y`] ?? 0 } : undefined
+    }
+    const rText = { ...DEFAULT_RELEASE_TEXT, ...releaseText }
+    const cText = { ...DEFAULT_CONFIRM_TEXT, ...confirmText }
+    const digits = String(clamp(Math.round(Number(rText.count) || 0), 0, 999)).split("").map(Number)
+
+    const rt = RenderTarget.current()
+    const isStatic = rt === RenderTarget.export || rt === RenderTarget.thumbnail
+    const isCanvas = rt === RenderTarget.canvas
+    const reduced =
+        typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+    const P = { size, preset, hasSlot, rounded, duration, autoplay, labelInCard, adv, colors: c, pl, digits }
+    const propsRef = useRef<any>(P)
+    propsRef.current = P
+
+    const [stage, setStage] = useState<[number, number]>([1200, 800])
+    const [slotSize, setSlotSize] = useState<[number, number]>([0, 0])
+
+    const stRef = useRef<any>(null)
+    if (!stRef.current) {
+        const still = isStatic || reduced
+        stRef.current = {
+            u: still ? 1 : 0,
+            dir: 1,
+            e: still ? 1 : 0,
+            open: reduced,
+            manual: false,
+            loopT: -adv.startDelay,
+            rollP: still ? 1 : 0,
+            W: 1200,
+            H: 800,
+            slotW: 0,
+            slotH: 0,
+            lw: label.length * fs * 0.5,
+            lh: fs * 1.2,
+            px: 600,
+            py: 400,
+            sx: 600,
+            sy: 400,
+            ov: 0,
+            overT: 0,
+            press: 0,
+            pressT: 0,
+            reduced,
+        }
+    }
+    const st = stRef.current
+
+    const rootRef = useRef<HTMLDivElement>(null)
+    const boxRef = useRef<HTMLDivElement>(null)
+    const bodyRef = useRef<HTMLDivElement>(null)
+    const labelRef = useRef<HTMLDivElement>(null)
+    const hlRef = useRef<HTMLDivElement>(null)
+    const measureRef = useRef<HTMLDivElement>(null)
+    const digitRefs = useRef<(HTMLSpanElement | null)[]>([])
+    const solidRef = useRef<SVGPathElement>(null)
+    const markerRef = useRef<HTMLDivElement>(null)
+
+    const openCard = () => {
+        if (isCanvas) return
+        st.manual = true
+        st.open = true
+    }
+    const closeCard = () => {
+        if (isCanvas) return
+        st.manual = true
+        st.open = false
+    }
+    const onClose = (e: any) => {
+        e.stopPropagation()
+        closeCard()
+    }
+
+    // Stage size
+    useLayoutEffect(() => {
+        const el = rootRef.current
+        if (!el) return
+        const measure = () => {
+            const w = el.offsetWidth || 1200
+            const h = el.offsetHeight || 800
+            st.W = w
+            st.H = h
+            setStage((s) => (s[0] === w && s[1] === h ? s : [w, h]))
+        }
+        measure()
+        const ro = new ResizeObserver(measure)
+        ro.observe(el)
+        return () => ro.disconnect()
+    }, [])
+
+    // Label size
+    useLayoutEffect(() => {
+        const el = labelRef.current
+        if (!el) return
+        const measure = () => {
+            st.lw = el.offsetWidth
+            st.lh = el.offsetHeight
+        }
+        measure()
+        const ro = new ResizeObserver(measure)
+        ro.observe(el)
+        return () => ro.disconnect()
+    }, [])
+
+    // Connected card's natural size
+    useLayoutEffect(() => {
+        const el = measureRef.current
+        if (!hasSlot || !el) {
+            st.slotW = 0
+            st.slotH = 0
+            return
+        }
+        const measure = () => {
+            const w = el.offsetWidth
+            const h = el.offsetHeight
+            st.slotW = w
+            st.slotH = h
+            setSlotSize((s) => (s[0] === w && s[1] === h ? s : [w, h]))
+        }
+        measure()
+        const ro = new ResizeObserver(measure)
+        ro.observe(el)
+        return () => ro.disconnect()
+    }, [hasSlot])
+
+    // Release + Esc on window
+    useEffect(() => {
+        const up = () => {
+            st.pressT = 0
+        }
+        const key = (e: KeyboardEvent) => {
+            if (e.key === "Escape" && st.e > 0.5) closeCard()
+        }
+        window.addEventListener("pointerup", up)
+        window.addEventListener("pointercancel", up)
+        window.addEventListener("keydown", key)
+        return () => {
+            window.removeEventListener("pointerup", up)
+            window.removeEventListener("pointercancel", up)
+            window.removeEventListener("keydown", key)
+        }
+    }, [])
+
+    // Frame loop
+    useEffect(() => {
+        if (isStatic) return
+        let raf = 0
+        let last = -1
+        // Off-screen cards stop animating until they scroll back in.
+        let visible = true
+        const step = (dt: number) => {
+            const p = propsRef.current
+            const a = p.adv
+            const ms = dt * 1000
+            const openMs = Math.max(1, p.duration)
+            const closeMs = Math.max(1, a.closeMs)
+            const auto = (p.autoplay || isCanvas) && !st.manual && !st.reduced
+
+            if (st.reduced) {
+                st.u = st.open ? 1 : 0
+                st.dir = st.open ? 1 : -1
+            } else if (auto) {
+                st.loopT += ms
+                const hold = Math.max(0, a.holdMs)
+                const rest = Math.max(0, a.restMs)
+                const L = openMs + hold + closeMs + rest
+                if (st.loopT < 0) {
+                    st.u = 0
+                    st.dir = 1
+                } else {
+                    const tau = st.loopT % L
+                    if (tau < openMs) {
+                        st.dir = 1
+                        st.u = tau / openMs
+                    } else if (tau < openMs + hold) {
+                        st.dir = 1
+                        st.u = 1
+                    } else if (tau < openMs + hold + closeMs) {
+                        st.dir = -1
+                        st.u = 1 - (tau - openMs - hold) / closeMs
+                    } else {
+                        st.dir = -1
+                        st.u = 0
+                    }
+                }
+                st.open = st.dir > 0 && st.u > 0
+            } else {
+                const target = st.open ? 1 : 0
+                if (target > st.u) {
+                    st.dir = 1
+                    st.u = Math.min(1, st.u + ms / openMs)
+                } else if (target < st.u) {
+                    st.dir = -1
+                    st.u = Math.max(0, st.u - ms / closeMs)
+                }
+            }
+
+            const e =
+                st.dir > 0
+                    ? cubicBezier(a.openX1 / 100, a.openY1 / 100, a.openX2 / 100, a.openY2 / 100)(st.u)
+                    : 1 - cubicBezier(a.closeX1 / 100, a.closeY1 / 100, a.closeX2 / 100, a.closeY2 / 100)(1 - st.u)
+            st.e = e
+
+            if (st.reduced) st.rollP = st.open ? 1 : 0
+            else {
+                const rollTarget = st.dir > 0 && e > 0.5 ? 1 : 0
+                const rate = ms / Math.max(1, a.rollMs)
+                st.rollP = rollTarget > st.rollP ? Math.min(1, st.rollP + rate) : Math.max(0, st.rollP - rate * 2)
+            }
+
+            const kOver = 1 - Math.exp(-dt * 8)
+            st.ov += (st.overT - st.ov) * kOver
+            st.press += (st.pressT - st.press) * (1 - Math.exp(-dt * 14))
+            const kPos = 1 - Math.exp(-dt * 10)
+            st.sx += (st.px - st.sx) * kPos
+            st.sy += (st.py - st.sy) * kPos
+
+            const g = geometry(p, st.W, st.H, st.slotW, st.slotH)
+            const f = frame(e, g, p, st)
+            if (boxRef.current) Object.assign(boxRef.current.style, f.box)
+            if (bodyRef.current) Object.assign(bodyRef.current.style, f.body)
+            if (labelRef.current) Object.assign(labelRef.current.style, f.label)
+            if (hlRef.current) Object.assign(hlRef.current.style, f.hl)
+
+            const d = details(st.rollP, a, p.digits)
+            digitRefs.current.forEach((el, i) => {
+                if (el) el.style.transform = `translateY(${-d.digits[i] * 1.15}em)`
+            })
+            if (solidRef.current) solidRef.current.setAttribute("stroke-dasharray", `${d.prog} 100`)
+            if (markerRef.current) {
+                markerRef.current.style.left = `${d.x * g.unit}px`
+                markerRef.current.style.top = `${d.y * g.unit}px`
+                markerRef.current.style.transform = `translate(-50%, -50%) rotate(${d.ang}rad)`
+            }
+        }
+        const loop = (now: number) => {
+            if (!visible) {
+                raf = 0
+                return
+            }
+            raf = requestAnimationFrame(loop)
+            const dt = last < 0 ? 0 : Math.min((now - last) / 1000, 1 / 20)
+            last = now
+            step(dt)
+        }
+        const io =
+            typeof IntersectionObserver !== "undefined"
+                ? new IntersectionObserver(([e]) => {
+                      visible = e.isIntersecting
+                      if (visible && !raf) {
+                          last = -1
+                          raf = requestAnimationFrame(loop)
+                      }
+                  })
+                : null
+        if (io && rootRef.current) io.observe(rootRef.current)
+        raf = requestAnimationFrame(loop)
+        return () => {
+            cancelAnimationFrame(raf)
+            io?.disconnect()
+        }
+    }, [])
+
+    const g = geometry(P, stage[0], stage[1], slotSize[0], slotSize[1])
+    const f = frame(st.e, g, P, st)
+    const init = details(st.rollP, adv, digits)
+    digitRefs.current.length = digits.length
+
+    const onPointer = (e: any) => {
+        const pt = localPoint(e, rootRef.current)
+        st.px = pt.x
+        st.py = pt.y
+        if (st.overT === 0 && st.ov < 0.02) {
+            st.sx = pt.x
+            st.sy = pt.y
+        }
+        st.overT = 1
+    }
+
+    let content: React.ReactNode = null
+    if (hasSlot) {
+        const el = slot as React.ReactElement<any>
+        content = React.cloneElement(el, {
+            style: { ...((el.props && el.props.style) || {}), width: "100%", height: "100%" },
+        })
+    } else if (g.kind === "confirm") {
+        content = <ConfirmBody u={g.unit} ff={ff} c={c} adv={adv} pic={pic} tint={tint} t={cText} ty={ty} onClose={onClose} />
+    } else {
+        content = (
+            <ReleaseBody
+                u={g.unit}
+                ff={ff}
+                c={c}
+                adv={adv}
+                pic={pic}
+                tint={tint}
+                t={rText}
+                ty={ty}
+                digits={digits}
+                init={init}
+                digitRefs={digitRefs}
+                solidRef={solidRef}
+                markerRef={markerRef}
+                onClose={onClose}
+            />
+        )
+    }
+
+    return (
+        <div
+            ref={rootRef}
+            style={{
+                minWidth: 1200,
+                minHeight: 800,
+                width: "100%",
+                height: "100%",
+                ...style,
+                position: "relative",
+                background,
+                overflow: "hidden",
+                isolation: "isolate",
+                userSelect: "none",
+                touchAction: "manipulation",
+            }}
+            onPointerEnter={onPointer}
+            onPointerMove={onPointer}
+            onPointerLeave={() => {
+                st.overT = 0
+            }}
+            onPointerDown={() => {
+                st.pressT = 1
+            }}
+            onClick={() => {
+                if (st.e > 0.5) closeCard()
+            }}
+        >
+            {hasSlot && (
+                <div
+                    ref={measureRef}
+                    aria-hidden
+                    style={{
+                        position: "absolute",
+                        left: 0,
+                        top: 0,
+                        width: "max-content",
+                        visibility: "hidden",
+                        pointerEvents: "none",
+                        zIndex: -1,
+                    }}
+                >
+                    {slot}
+                </div>
+            )}
+            <div
+                ref={boxRef}
+                role="button"
+                tabIndex={0}
+                aria-label={label}
+                onClick={(e) => {
+                    e.stopPropagation()
+                    if (st.e < 0.5) openCard()
+                }}
+                onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault()
+                        if (st.e < 0.5) openCard()
+                        else closeCard()
+                    }
+                }}
+                style={{
+                    position: "absolute",
+                    overflow: "hidden",
+                    transformOrigin: "50% 50%",
+                    willChange: "transform",
+                    outline: "none",
+                    ...f.box,
+                }}
+            >
+                <div ref={bodyRef} style={{ position: "absolute", transformOrigin: "50% 50%", ...(f.body as any) }}>
+                    {content}
+                </div>
+                <div ref={hlRef} style={{ position: "absolute", inset: 0, pointerEvents: "none", ...f.hl }} />
+                <div
+                    ref={labelRef}
+                    style={{
+                        position: "absolute",
+                        left: 0,
+                        top: 0,
+                        whiteSpace: "nowrap",
+                        pointerEvents: "none",
+                        fontFamily: ff,
+                        fontWeight: font?.fontWeight ?? 500,
+                        fontStyle: font?.fontStyle,
+                        letterSpacing: font?.letterSpacing ?? "-0.01em",
+                        lineHeight: font?.lineHeight ?? "1.2em",
+                        fontSize: fs * g.k,
+                        color: c.text,
+                        ...f.label,
+                    }}
+                >
+                    {label}
+                </div>
+            </div>
+            {adv.grain > 0 && (
+                <div
+                    style={{
+                        position: "absolute",
+                        inset: 0,
+                        pointerEvents: "none",
+                        backgroundImage: GRAIN_URL,
+                        backgroundSize: "160px 160px",
+                        opacity: (adv.grain / 100) * 0.5,
+                        mixBlendMode: "overlay",
+                    }}
+                />
+            )}
+            {adv.vignette > 0 && (
+                <div
+                    style={{
+                        position: "absolute",
+                        inset: 0,
+                        pointerEvents: "none",
+                        background: `radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,${(adv.vignette / 100) * 0.85}) 100%)`,
+                    }}
+                />
+            )}
+        </div>
+    )
+}
+
+// A connected card replaces the built-in one, so its text fields have nothing to drive.
+const hasCard = (p: any) => (Array.isArray(p.card) ? p.card.length > 0 : !!p.card)
+
+// Control order arranged in the builder.
+
+const __originkitPresetProps = {
+  "background": "#00000000",
+  "colors": {
+    "card": "#1A1D23",
+    "text": "#D9D8D6",
+    "button": "#1A1D23"
+  },
+  "size": 1000
+};
+
+export default function ButtonMorphCard(props: Record<string, unknown>) {
+  return <__OriginkitBase_ButtonMorphCard {...(__originkitPresetProps as Record<string, unknown>)} {...props} />;
+}
+
+
+=========================
+
+/* eslint-disable */
+// Gooey Delete Confirm — Originkit
+
+// Delivered by Originkit · stack: nextjs
+"use client";
+
+const RenderTarget = {
+  current: () => "preview",
+  hasRestrictions: () => false,
+  canvas: "canvas",
+  export: "export",
+  preview: "preview",
+  thumbnail: "thumbnail",
+};
+
+// Delivered by Originkit · stack: framer
+// Paste into a Framer code component. Property controls included.
+import * as React from "react"
+import { useEffect, useRef } from "react"
+/** Tuning values. Stripped at publish; the tuned values are baked in here. */
+const ADVANCED_DEFAULTS = {
+    pillRatio: 217,
+    gap: 46,
+    offsetY: 0,
+    collapseMs: 500,
+    idleMs: 150,
+    hoverMs: 400,
+    expandMs: 900,
+    openHoldMs: 150,
+    cancelHoverMs: 350,
+    phaseMs: 75,
+    easeX1: 30,
+    easeY1: 40,
+    easeX2: 20,
+    restGoo: 25,
+    bulge: 3,
+    pillColor: "#F9F9F9",
+    topColor: "#FFFFFF",
+    edgeColor: "#D4D4D4",
+    borderWidth: 1,
+    shade: 30,
+    highlight: 60,
+    shadowAlpha: 8,
+    shadowY: 5,
+    shadowBlur: 14,
+    cancelColor: "#111111",
+    cancelHoverColor: "#DADADA",
+    circleTint: 25,
+    confirmTint: 8,
+    iconSize: 62,
+    iconStroke: 7,
+    squash: 3,
+    pull: 4,
+    resumeMs: 2500,
+    hover: 50,
+    grain: 0,
+    vignette: 0,
+}
+
+// ── moved controls (builder) ──
+/**
+ * Controls moved in the builder: into Advanced, out of it, or into groups of
+ * their own. The code reads each one where it was first written, so the props
+ * are put back in that shape before anything reads them.
+ */
+const MOVED_CONTROLS: { into: Record<string, string>; out: Record<string, string> } = {"into":{},"out":{"hover":"advanced"}}
+const GROUP_FALLBACKS: Record<string, any> = { advanced: ADVANCED_DEFAULTS }
+function withMovedControls(props: any): any {
+    const out = { ...props }
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.into)) out[k] = props?.[g]?.[k] ?? GROUP_FALLBACKS[g]?.[k]
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.out)) {
+        if (out[k] !== undefined) out[g] = { ...(out[g] ?? {}), [k]: out[k] }
+    }
+    return out
+}
+// ── /moved controls ──
+
+const DESIGN_SIZE = 196
+// One source for the label face: the control seeds it and a bare <GooeyDeleteConfirm /> draws it.
+const DEFAULT_FONT = {
+    fontFamily: "Inter",
+    fontWeight: 600,
+    fontSize: 48,
+    variant: "Semibold",
+    letterSpacing: "-0.01em",
+    lineHeight: "1em",
+}
+const SYSTEM_FONT =
+    '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Inter, Arial, sans-serif'
+
+const VERT = `
+attribute vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+`
+
+const FRAG = `
+precision highp float;
+uniform vec2 uRes;
+uniform vec4 uA;
+uniform vec4 uB;
+uniform float uK;
+uniform vec3 uColA;
+uniform vec3 uColB;
+uniform vec3 uTop;
+uniform vec3 uTopB;
+uniform vec3 uEdge;
+uniform vec4 uBg;
+uniform float uBorder;
+uniform vec3 uShadow;
+uniform vec2 uLook;
+
+float sdStadium(vec2 p, vec4 s) {
+    float r = min(s.z, s.w);
+    vec2 q = abs(p - s.xy) - s.zw + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+vec2 field(vec2 p) {
+    float d1 = sdStadium(p, uA);
+    float d2 = sdStadium(p, uB);
+    float k = max(uK, 0.001);
+    float h = clamp(0.5 + 0.5 * (d2 - d1) / k, 0.0, 1.0);
+    float d = mix(d2, d1, h) - k * h * (1.0 - h);
+    return vec2(d, h);
+}
+
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    vec2 f = field(p);
+    float d = f.x;
+    vec3 base = mix(uColB, uColA, f.y);
+    vec3 topC = mix(uTopB, uTop, f.y);
+    float hh = max(mix(uB.w, uA.w, f.y), 1.0);
+    float cy = mix(uB.y, uA.y, f.y);
+    float ny = (p.y - cy) / hh;
+
+    vec3 col = mix(base, topC, (1.0 - smoothstep(-0.95, 0.1, ny)) * 0.6);
+    float rim = 1.0 - smoothstep(0.0, 0.35 * hh, -d);
+    float lower = smoothstep(-0.2, 1.0, ny);
+    col *= 1.0 - uLook.x * 0.16 * rim * lower;
+    float band = uBorder + 2.0 * max(uBorder, 1.0);
+    float hl = (1.0 - smoothstep(uBorder, band, -d)) * (1.0 - smoothstep(-0.8, 0.0, ny));
+    col = mix(col, vec3(1.0), clamp(hl * uLook.y * 0.8, 0.0, 1.0));
+    float bm = 1.0 - smoothstep(uBorder - 0.5, uBorder + 0.5, -d);
+    col = mix(col, uEdge, bm * step(0.01, uBorder));
+
+    float a = clamp(0.5 - d, 0.0, 1.0);
+
+    float ds = field(p - vec2(0.0, uShadow.x)).x;
+    float blurR = max(uShadow.y, 1.0);
+    float sh = uShadow.z * (1.0 - smoothstep(-blurR * 0.5, blurR, ds));
+    float bga = uBg.a;
+    vec3 bgPre = uBg.rgb * (1.0 - sh) * bga;
+    float bgOut = bga + (1.0 - bga) * sh;
+
+    gl_FragColor = vec4(col * a + bgPre * (1.0 - a), a + bgOut * (1.0 - a));
+}
+`
+
+const UNIFORMS = [
+    "uRes",
+    "uA",
+    "uB",
+    "uK",
+    "uColA",
+    "uColB",
+    "uTop",
+    "uTopB",
+    "uEdge",
+    "uBg",
+    "uBorder",
+    "uShadow",
+    "uLook",
+]
+
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const seg = (u: number, a: number, b: number) => clamp((u - a) / (b - a), 0, 1)
+const smooth = (a: number, b: number, x: number) => {
+    const t = clamp((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+}
+const ramp = (x: number, d: number) => clamp(x / Math.max(1, d), 0, 1)
+
+function parseColor(input: any, fallback: number[]): number[] {
+    if (typeof input !== "string") return fallback
+    let s = input.trim()
+    const v = s.match(/^var\([^,]+,\s*(.+)\)$/)
+    if (v) s = v[1].trim()
+    if (s === "transparent") return [0, 0, 0, 0]
+    if (s[0] === "#") {
+        let h = s.slice(1)
+        if (h.length === 3 || h.length === 4)
+            h = h
+                .split("")
+                .map((c) => c + c)
+                .join("")
+        if (h.length === 6) h += "ff"
+        if (h.length !== 8) return fallback
+        const n = parseInt(h, 16)
+        if (isNaN(n)) return fallback
+        return [
+            ((n >>> 24) & 255) / 255,
+            ((n >>> 16) & 255) / 255,
+            ((n >>> 8) & 255) / 255,
+            (n & 255) / 255,
+        ]
+    }
+    const m = s.match(/rgba?\(([^)]+)\)/i)
+    if (m) {
+        const parts = m[1].split(/[\s,\/]+/).filter(Boolean)
+        if (parts.length >= 3) {
+            let a = parts.length > 3 ? parseFloat(parts[3]) : 1
+            if (parts[3] && parts[3].includes("%")) a /= 100
+            return [
+                parseFloat(parts[0]) / 255,
+                parseFloat(parts[1]) / 255,
+                parseFloat(parts[2]) / 255,
+                clamp(isNaN(a) ? 1 : a, 0, 1),
+            ]
+        }
+    }
+    return fallback
+}
+
+const mix3 = (a: number[], b: number[], t: number) => [
+    lerp(a[0], b[0], t),
+    lerp(a[1], b[1], t),
+    lerp(a[2], b[2], t),
+]
+
+const cssOf = (c: number[]) =>
+    `rgba(${Math.round(clamp(c[0], 0, 1) * 255)},${Math.round(
+        clamp(c[1], 0, 1) * 255
+    )},${Math.round(clamp(c[2], 0, 1) * 255)},${c.length > 3 ? clamp(c[3], 0, 1) : 1})`
+
+function makeBezier(x1: number, y1: number, x2: number, y2: number) {
+    const bx = (t: number) =>
+        3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t
+    const by = (t: number) =>
+        3 * (1 - t) * (1 - t) * t * y1 + 3 * (1 - t) * t * t * y2 + t * t * t
+    return (x: number) => {
+        if (x <= 0) return 0
+        if (x >= 1) return 1
+        let lo = 0
+        let hi = 1
+        for (let i = 0; i < 22; i++) {
+            const mid = (lo + hi) / 2
+            if (bx(mid) < x) lo = mid
+            else hi = mid
+        }
+        return by((lo + hi) / 2)
+    }
+}
+
+type Ease = (x: number) => number
+
+function openState(u: number, fa: number, fb: number, E: Ease) {
+    return {
+        pa: fa + (1 - fa) * E(seg(u, 0.15, 1)),
+        pb: fb + (1 - fb) * E(seg(u, 0, 0.8)),
+    }
+}
+
+function closeState(u: number, fa: number, fb: number, E: Ease) {
+    return {
+        pa: fa * (1 - E(seg(u, 0.05, 1))),
+        pb: fb * (1 - E(seg(u, 0, 0.45))),
+    }
+}
+
+function cycleParts(adv: any) {
+    const C = Math.max(1, adv.collapseMs)
+    const I = Math.max(0, adv.idleMs)
+    const Hm = Math.max(0, adv.hoverMs)
+    const X = Math.max(1, adv.expandMs)
+    const O = Math.max(0, adv.openHoldMs)
+    const Ch = Math.max(0, adv.cancelHoverMs)
+    const openAt = C + I + Hm
+    const cancelOn = openAt + X + O
+    return { C, I, Hm, X, O, Ch, openAt, cancelOn, P: cancelOn + Ch }
+}
+
+function demoSample(tauMs: number, adv: any, E: Ease, still: boolean) {
+    if (still)
+        return { pa: 1, pb: 1, hc: 0, hconf: 0, hb: 0, dA: 0, dB: 0, open: true, u: 1 }
+    const c = cycleParts(adv)
+    const t = ((tauMs % c.P) + c.P) % c.P
+    const opening = t >= c.openAt
+    const u = opening ? (t - c.openAt) / c.X : t / c.C
+    const st = opening ? openState(u, 0, 0, E) : closeState(u, 1, 1, E)
+    const hc = ramp(t - (c.C + c.I), 100) * (1 - ramp(t - c.openAt, 220))
+    const hb =
+        t >= c.cancelOn
+            ? ramp(t - c.cancelOn, 150)
+            : t < c.openAt
+              ? 1 - ramp(t, 180)
+              : 0
+    const tri = (x: number, w: number) => Math.max(0, 1 - Math.abs(x) / w)
+    const dA = tri(t - (c.openAt - 60), 90)
+    const dB = Math.max(tri(t - (c.P - 60), 90), tri(t + 60, 90))
+    return { pa: st.pa, pb: st.pb, hc, hconf: 0, hb, dA, dB, open: opening, u: Math.min(1, u) }
+}
+
+function sdStadium(px: number, py: number, s: any) {
+    const r = Math.min(s.hw, s.hh)
+    const qx = Math.abs(px - s.cx) - s.hw + r
+    const qy = Math.abs(py - s.cy) - s.hh + r
+    return (
+        Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r
+    )
+}
+
+function stadiumPath(ctx: CanvasRenderingContext2D, s: any, k: number) {
+    const r = Math.min(s.hw, s.hh) * k
+    const x = (s.cx - s.hw) * k
+    const y = (s.cy - s.hh) * k
+    const w = s.hw * 2 * k
+    const h = s.hh * 2 * k
+    ctx.beginPath()
+    ctx.moveTo(x + r, y)
+    ctx.lineTo(x + w - r, y)
+    ctx.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2)
+    ctx.lineTo(x + r, y + h)
+    ctx.arc(x + r, y + r, r, Math.PI / 2, (Math.PI * 3) / 2)
+    ctx.closePath()
+}
+
+function roundRectPath(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number
+) {
+    const rr = Math.max(0, Math.min(r, w / 2, h / 2))
+    ctx.moveTo(x + rr, y)
+    ctx.arcTo(x + w, y, x + w, y + h, rr)
+    ctx.arcTo(x + w, y + h, x, y + h, rr)
+    ctx.arcTo(x, y + h, x, y, rr)
+    ctx.arcTo(x, y, x + w, y, rr)
+    ctx.closePath()
+}
+
+function initGL(canvas: HTMLCanvasElement) {
+    try {
+        const gl = canvas.getContext("webgl", {
+            premultipliedAlpha: true,
+            antialias: false,
+            alpha: true,
+        }) as WebGLRenderingContext | null
+        if (!gl) return null
+        const compile = (type: number, src: string) => {
+            const s = gl.createShader(type)
+            if (!s) throw new Error("createShader failed")
+            gl.shaderSource(s, src)
+            gl.compileShader(s)
+            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+                throw new Error(gl.getShaderInfoLog(s) || "shader compile failed")
+            return s
+        }
+        const prog = gl.createProgram()
+        if (!prog) throw new Error("createProgram failed")
+        gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT))
+        gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG))
+        gl.linkProgram(prog)
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
+            throw new Error(gl.getProgramInfoLog(prog) || "link failed")
+        gl.useProgram(prog)
+        const buf = gl.createBuffer()
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+        const aPos = gl.getAttribLocation(prog, "aPos")
+        gl.enableVertexAttribArray(aPos)
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0)
+        const loc: Record<string, WebGLUniformLocation> = {}
+        for (const n of UNIFORMS) {
+            const l = gl.getUniformLocation(prog, n)
+            if (l === null) throw new Error(`Missing uniform ${n}`)
+            loc[n] = l
+        }
+        return { gl, prog, loc }
+    } catch (e) {
+        console.warn("GooeyDeleteConfirm: WebGL unavailable", e)
+        return null
+    }
+}
+
+function drawLabel(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    px: number,
+    color: string,
+    alpha: number,
+    blurPx: number,
+    family: string,
+    weight: any,
+    spacing: string,
+    maxW: number
+) {
+    if (alpha <= 0.003 || px < 1 || !text) return
+    ctx.save()
+    ctx.globalAlpha = clamp(alpha, 0, 1)
+    ctx.filter = blurPx > 0.3 ? `blur(${blurPx.toFixed(2)}px)` : "none"
+    ctx.font = `${weight} ${px}px ${family}`
+    try {
+        ;(ctx as any).letterSpacing = spacing
+    } catch {}
+    // Longer copy than the pill holds shrinks to fit it instead of spilling past its ends.
+    const w = ctx.measureText(text).width
+    if (w > maxW && maxW > 0) {
+        px *= maxW / w
+        ctx.font = `${weight} ${px}px ${family}`
+    }
+    ctx.textAlign = "center"
+    ctx.textBaseline = "alphabetic"
+    ctx.fillStyle = color
+    // Centred on the real ink of a reference cap height (was a fixed 0.36 em guess, which sat
+    // off-centre in any face whose caps are not 0.72 em tall).
+    const m = ctx.measureText("H")
+    const asc = m.actualBoundingBoxAscent || px * 0.72
+    const desc = m.actualBoundingBoxDescent || 0
+    ctx.fillText(text, x, y + (asc - desc) / 2)
+    ctx.restore()
+}
+
+/** Loads a Google family once; waits for the builder's own `gf-` link so fonts.load is not run too early. */
+function loadFamily(doc: Document, family: string | undefined): Promise<void> {
+    const fam = String(family ?? "").split(",")[0].trim().replace(/["']/g, "")
+    if (!fam || /^(system-ui|sans-serif|serif|monospace|cursive|fantasy|-apple-system)$/i.test(fam) || !doc.head)
+        return Promise.resolve()
+    const id = `gf-${fam.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
+    let link = doc.getElementById(id) as HTMLLinkElement | null
+    if (!link) {
+        link = doc.createElement("link")
+        link.id = id
+        link.rel = "stylesheet"
+        link.href = `https://fonts.googleapis.com/css?family=${encodeURIComponent(fam)}:100,200,300,400,500,600,700,800,900&display=swap`
+        doc.head.appendChild(link)
+    }
+    if (link.sheet) return Promise.resolve()
+    const l = link
+    return new Promise((done) => {
+        l.addEventListener("load", () => done(), { once: true })
+        l.addEventListener("error", () => done(), { once: true })
+    })
+}
+
+/** Solid bin: handle, lid and a tapered body with three slats cut out. */
+function drawTrash(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    s: number,
+    color: string,
+    alpha: number,
+    blurPx: number,
+    slat: number
+) {
+    if (alpha <= 0.003 || s < 1) return
+    ctx.save()
+    ctx.globalAlpha = clamp(alpha, 0, 1)
+    ctx.filter = blurPx > 0.3 ? `blur(${blurPx.toFixed(2)}px)` : "none"
+    ctx.fillStyle = color
+    const w = s * 0.84
+    const top = y - s / 2
+    const hw = w * 0.38
+    const hh = s * 0.12
+    const t = s * 0.075
+    ctx.beginPath()
+    ctx.rect(x - hw / 2, top, hw, hh + t)
+    ctx.rect(x - hw / 2 + t, top + t, hw - 2 * t, hh)
+    ctx.fill("evenodd")
+
+    const lidY = top + hh
+    const lidH = s * 0.13
+    ctx.beginPath()
+    roundRectPath(ctx, x - w / 2, lidY, w, lidH, lidH * 0.35)
+    ctx.fill()
+
+    const bTop = lidY + lidH + s * 0.05
+    const bBot = y + s / 2
+    const tw = w * 0.8
+    const bw = w * 0.66
+    const r = s * 0.08
+    ctx.beginPath()
+    ctx.moveTo(x - tw / 2, bTop)
+    ctx.lineTo(x + tw / 2, bTop)
+    ctx.lineTo(x + bw / 2, bBot - r)
+    ctx.quadraticCurveTo(x + bw / 2, bBot, x + bw / 2 - r, bBot)
+    ctx.lineTo(x - bw / 2 + r, bBot)
+    ctx.quadraticCurveTo(x - bw / 2, bBot, x - bw / 2, bBot - r)
+    ctx.closePath()
+    const sw = Math.max(0.5, s * slat)
+    const sTop = bTop + s * 0.1
+    const sH = Math.max(0, bBot - bTop - s * 0.2)
+    for (const dx of [-w * 0.17, 0, w * 0.17]) ctx.rect(x + dx - sw / 2, sTop, sw, sH)
+    ctx.fill("evenodd")
+    ctx.restore()
+}
+
+/**
+ * Gooey delete button: a round trash button that splits into Confirm / Cancel pills
+ * through one smooth-union silhouette, and flows back together on Cancel.
+ *
+ * @framerSupportedLayoutWidth any
+ * @framerSupportedLayoutHeight any
+ * @framerIntrinsicWidth 1200
+ * @framerIntrinsicHeight 800
+ */
+function __OriginkitBase_GooeyDeleteConfirm(props: any) {
+    props = withMovedControls(props)
+    const {
+        theme = "dark",
+        accent = "#000000",
+        confirmText = "Confirm",
+        cancelText = "Cancel",
+        font = {"variant":"Semibold","fontSize":48,"textAlign":"left","fontFamily":"Inter","fontWeight":600,"lineHeight":"1em","letterSpacing":"-0.01em"},
+        size = 100,
+        speed = 50,
+        goo = 50,
+        blur = 50,
+        style,
+    } = props
+    // The pills are already light; light theme only swaps the default black page for white.
+    const bg0 = props.background || "#000000"
+    const background = theme === "light" && bg0.toUpperCase() === "#000000" ? "#FFFFFF" : bg0
+
+    const rootRef = useRef<HTMLDivElement>(null)
+    const uiRef = useRef<HTMLCanvasElement>(null)
+    const propsRef = useRef<any>(null)
+    propsRef.current = {
+        background,
+        accent,
+        confirmText,
+        cancelText,
+        font,
+        size,
+        speed,
+        goo,
+        blur,
+        advanced: props.advanced,
+    }
+
+    useEffect(() => {
+        const root = rootRef.current
+        const ui = uiRef.current
+        if (!root || !ui) return
+        // The gooey pass renders offscreen and is copied into the one visible canvas. Two stacked
+        // canvases under a CSS scale were flattened together and resampled by Chrome, which blurred
+        // both; a single canvas lands 1:1 on the screen pixels.
+        const glCanvas = root.ownerDocument.createElement("canvas")
+        const ctx = ui.getContext("2d")
+        if (!ctx) return
+
+        let W = 1
+        let H = 1
+        let dpr = 1
+        // Drawn at the size it is shown. The builder fit, a scaled preview or the canvas zoom shrink
+        // the root with a CSS transform, and the layout-size bitmaps were resampled by it, so pills and
+        // labels read hazy. The canvases are laid out at zoom x size and scaled back by 1/zoom, so
+        // every buffer pixel is a screen pixel.
+        let zoom = 1
+        const readZoom = () => {
+            const w = root.getBoundingClientRect().width
+            return root.offsetWidth > 0 && w > 0
+                ? Math.min(2, Math.max(0.1, w / root.offsetWidth))
+                : 1
+        }
+        const resize = () => {
+            W = Math.max(1, root.offsetWidth)
+            H = Math.max(1, root.offsetHeight)
+            zoom = readZoom()
+            // Capped at 3 buffer px per CSS px, so a zoomed-in canvas stays within budget.
+            dpr = Math.min(Math.min(2, window.devicePixelRatio || 1) * zoom, 3)
+            ui.style.width = `${W * zoom}px`
+            ui.style.height = `${H * zoom}px`
+            ui.style.transform = zoom === 1 ? "" : `scale(${1 / zoom})`
+            for (const c of [glCanvas, ui]) {
+                c.width = Math.max(1, Math.round(W * dpr))
+                c.height = Math.max(1, Math.round(H * dpr))
+            }
+        }
+        resize()
+        const ro = new ResizeObserver(resize)
+        ro.observe(root)
+
+        const glr = initGL(glCanvas)
+
+        const rt = RenderTarget.current()
+        const isStatic =
+            rt === RenderTarget.thumbnail || rt === (RenderTarget as any).export
+        const mq =
+            typeof window.matchMedia === "function"
+                ? window.matchMedia("(prefers-reduced-motion: reduce)")
+                : null
+        let reduced = !!mq?.matches
+        const onMq = () => {
+            reduced = !!mq?.matches
+        }
+        mq?.addEventListener?.("change", onMq)
+
+        const grainTile = document.createElement("canvas")
+        grainTile.width = 128
+        grainTile.height = 128
+        const gctx = grainTile.getContext("2d")
+        if (gctx) {
+            const img = gctx.createImageData(128, 128)
+            for (let i = 0; i < img.data.length; i += 4) {
+                const v = Math.random() * 255
+                img.data[i] = v
+                img.data[i + 1] = v
+                img.data[i + 2] = v
+                img.data[i + 3] = 255
+            }
+            gctx.putImageData(img, 0, 0)
+        }
+        const grainPattern = ctx.createPattern(grainTile, "repeat")
+
+        const sim: any = {
+            mode: "demo",
+            tau: 0,
+            pa: 1,
+            pb: 1,
+            hc: 0,
+            hconf: 0,
+            hb: 0,
+            dA: 0,
+            dB: 0,
+            over: 0,
+            idle: 0,
+            px: 0,
+            py: 0,
+            demo: null,
+            live: { open: true, u: 1, fa: 1, fb: 1 },
+            ptr: { x: 0, y: 0, inside: false, down: false },
+            gA: null,
+            gB: null,
+        }
+
+        const hitTest = (x: number, y: number) => {
+            if (!sim.gA) return null
+            if (sim.pb > 0.5 && sim.gB && sdStadium(x, y, sim.gB) < 0) return "B"
+            if (sdStadium(x, y, sim.gA) < 0) return "A"
+            return null
+        }
+
+        const enterLive = () => {
+            if (sim.mode !== "demo") return
+            const d = sim.demo
+            sim.mode = "live"
+            sim.live = d
+                ? { open: d.open, u: d.u, fa: d.open ? 0 : 1, fb: d.open ? 0 : 1 }
+                : { open: true, u: 1, fa: 1, fb: 1 }
+        }
+
+        const startTween = (open: boolean) => {
+            sim.live = { open, u: 0, fa: sim.pa, fb: sim.pb }
+        }
+
+        const onMove = (e: PointerEvent) => {
+            // The canvases are laid out at zoom x the root, so their offsets are too.
+            const kz = e.target === ui ? zoom : 1
+            sim.ptr.x = e.offsetX / kz
+            sim.ptr.y = e.offsetY / kz
+            sim.ptr.inside = true
+            sim.idle = 0
+            enterLive()
+        }
+        const onLeave = () => {
+            sim.ptr.inside = false
+        }
+        const onDown = (e: PointerEvent) => {
+            onMove(e)
+            sim.ptr.down = true
+            const hit = hitTest(sim.ptr.x, sim.ptr.y)
+            if (!hit) return
+            if (!sim.live.open && hit === "A") startTween(true)
+            else if (sim.live.open) startTween(false)
+        }
+        const onUp = () => {
+            sim.ptr.down = false
+        }
+        root.addEventListener("pointerenter", onMove)
+        root.addEventListener("pointermove", onMove)
+        root.addEventListener("pointerleave", onLeave)
+        root.addEventListener("pointerdown", onDown)
+        window.addEventListener("pointerup", onUp)
+        window.addEventListener("pointercancel", onUp)
+
+        let raf = 0
+        let last = -1
+        let zoomTick = 0
+        let fontKey = ""
+        // Pause the loop while offscreen; resume when it scrolls back in.
+        let visible = true
+        const frame = (now: number) => {
+            if (!visible) {
+                raf = 0
+                return
+            }
+            raf = requestAnimationFrame(frame)
+            // Canvas zoom fires no ResizeObserver, so the shown scale is re-read every 30 frames.
+            if (++zoomTick % 30 === 0 && Math.abs(readZoom() - zoom) > zoom * 0.01) resize()
+            const dt = last < 0 ? 0 : Math.min(1 / 20, (now - last) / 1000)
+            last = now
+
+            const p = propsRef.current
+            const adv = { ...ADVANCED_DEFAULTS, ...(p.advanced ?? {}) }
+            const rate = Math.max(0, p.speed) / 50
+            const hk = Math.max(0, adv.hover) / 50
+            const E = makeBezier(
+                clamp(adv.easeX1 / 100, 0, 1),
+                adv.easeY1 / 100,
+                clamp(adv.easeX2 / 100, 0, 1),
+                1
+            )
+            const ms = dt * 1000 * rate
+            const still = reduced || isStatic
+
+            if (sim.mode === "demo") {
+                sim.tau += ms
+                const s = demoSample(sim.tau + adv.phaseMs, adv, E, still)
+                sim.demo = s
+                sim.pa = s.pa
+                sim.pb = s.pb
+                sim.hc = s.hc
+                sim.hconf = s.hconf
+                sim.hb = s.hb
+                sim.dA = s.dA
+                sim.dB = s.dB
+                sim.over += (0 - sim.over) * (1 - Math.exp(-dt * 6))
+            } else {
+                const L = sim.live
+                const dur = L.open ? adv.expandMs : adv.collapseMs
+                L.u = still ? 1 : Math.min(1, L.u + ms / Math.max(1, dur))
+                const st = L.open ? openState(L.u, L.fa, L.fb, E) : closeState(L.u, L.fa, L.fb, E)
+                sim.pa = st.pa
+                sim.pb = st.pb
+                const hit = sim.ptr.inside ? hitTest(sim.ptr.x, sim.ptr.y) : null
+                const kk = 1 - Math.exp(-dt * 14)
+                sim.hc += ((hit === "A" && !L.open ? 1 : 0) - sim.hc) * kk
+                sim.hconf += ((hit === "A" && L.open ? 1 : 0) - sim.hconf) * kk
+                sim.hb += ((hit === "B" && L.open ? 1 : 0) - sim.hb) * kk
+                const kd = 1 - Math.exp(-dt * 24)
+                sim.dA += ((sim.ptr.down && hit === "A" ? 1 : 0) - sim.dA) * kd
+                sim.dB += ((sim.ptr.down && hit === "B" ? 1 : 0) - sim.dB) * kd
+                sim.over += ((sim.ptr.inside ? 1 : 0) - sim.over) * (1 - Math.exp(-dt * 6))
+                root.style.cursor = hit ? "pointer" : ""
+                if (!sim.ptr.inside && !sim.ptr.down) {
+                    sim.idle += dt * 1000
+                    if (
+                        sim.idle > adv.resumeMs &&
+                        L.u >= 1 &&
+                        sim.hc + sim.hb + sim.hconf < 0.02
+                    ) {
+                        const c = cycleParts(adv)
+                        sim.mode = "demo"
+                        sim.tau = (L.open ? c.openAt + c.X : c.C) - adv.phaseMs
+                        root.style.cursor = ""
+                    }
+                }
+            }
+
+            // ── geometry (CSS px) ──
+            const S = Math.max(8, p.size)
+            const k = S / DESIGN_SIZE
+            const half = S / 2
+            const pw = Math.max(S, (S * adv.pillRatio) / 100)
+            const sep = (pw + Math.max(0, adv.gap) * k) / 2
+            const hs = sim.mode === "live" ? Math.min(1, hk) : 1
+
+            let tx = 0
+            let ty = 0
+            if (sim.ptr.inside && !still) {
+                tx = clamp((sim.ptr.x - W / 2) / Math.max(1, W / 2), -1, 1)
+                ty = clamp((sim.ptr.y - H / 2) / Math.max(1, H / 2), -1, 1)
+            }
+            const kp = 1 - Math.exp(-dt * 5)
+            sim.px += (tx - sim.px) * kp
+            sim.py += (ty - sim.py) * kp
+            const pullPx = (Math.max(0, adv.pull) / 100) * S * 0.5 * hk
+            const cx = W / 2 + sim.px * pullPx
+            const cy = H / 2 + adv.offsetY * k + sim.py * pullPx * 0.6
+
+            const pa = clamp(sim.pa, 0, 1)
+            const pb = clamp(sim.pb, 0, 1)
+            const wA = Math.sin(Math.PI * pa)
+            const wB = Math.sin(Math.PI * pb)
+            const sq = adv.squash / 100
+            const bu = adv.bulge / 100
+            const pressA = 1 - 0.04 * sim.dA
+            const pressB = 1 - 0.04 * sim.dB
+            const A = {
+                cx: cx - sep * pa,
+                cy,
+                hw: lerp(half, pw / 2, pa) * (1 + bu * wA) * pressA,
+                hh: half * (1 - sq * wA) * pressA,
+            }
+            const B = {
+                cx: lerp(A.cx, cx + sep, pb),
+                cy,
+                hw: lerp(half * 0.4, pw / 2, pb) * (1 + bu * wB) * pressB,
+                hh: half * lerp(0.4, 1, pb) * (1 - sq * wB) * pressB,
+            }
+            sim.gA = A
+            sim.gB = B
+
+            const motion = Math.max(wA, wB)
+            const gooK =
+                S * ((adv.restGoo / 100) * 0.3 + (Math.max(0, p.goo) / 50) * 0.4 * motion)
+
+            // ── colours ──
+            const white = [1, 1, 1]
+            const pill = parseColor(adv.pillColor, [0.976, 0.976, 0.976, 1])
+            const acc = parseColor(p.accent, [0.898, 0.078, 0.18, 1])
+            const hcE = clamp(sim.hc * hs, 0, 1)
+            const hconfE = clamp(sim.hconf * hs, 0, 1)
+            const hbE = clamp(sim.hb * hs, 0, 1)
+            const circlePink = mix3(white, acc, adv.circleTint / 100)
+            const confirmPink = mix3(pill, acc, adv.confirmTint / 100)
+            const colA = mix3(mix3(pill, circlePink, hcE), confirmPink, hconfE).map(
+                (c) => c * (1 - 0.06 * sim.dA)
+            )
+            const cancelHov = parseColor(adv.cancelHoverColor, [0.855, 0.855, 0.855, 1])
+            const colB = mix3(pill, cancelHov, hbE).map((c) => c * (1 - 0.06 * sim.dB))
+            const top0 = parseColor(adv.topColor, [1, 1, 1, 1])
+            const topA = mix3(top0, colA, Math.max(hcE, hconfE) * 0.85)
+            const topB = mix3(top0, colB, hbE * 0.85)
+            const edge = parseColor(adv.edgeColor, [0.83, 0.83, 0.83, 1])
+            const bg = parseColor(p.background, [0, 0, 0, 1])
+
+            if (glr) {
+                const { gl, loc } = glr
+                gl.viewport(0, 0, glCanvas.width, glCanvas.height)
+                gl.uniform2f(loc.uRes, glCanvas.width, glCanvas.height)
+                gl.uniform4f(loc.uA, A.cx * dpr, A.cy * dpr, A.hw * dpr, A.hh * dpr)
+                gl.uniform4f(loc.uB, B.cx * dpr, B.cy * dpr, B.hw * dpr, B.hh * dpr)
+                gl.uniform1f(loc.uK, gooK * dpr)
+                gl.uniform3f(loc.uColA, colA[0], colA[1], colA[2])
+                gl.uniform3f(loc.uColB, colB[0], colB[1], colB[2])
+                gl.uniform3f(loc.uTop, topA[0], topA[1], topA[2])
+                gl.uniform3f(loc.uTopB, topB[0], topB[1], topB[2])
+                gl.uniform3f(loc.uEdge, edge[0], edge[1], edge[2])
+                gl.uniform4f(loc.uBg, bg[0], bg[1], bg[2], bg[3])
+                gl.uniform1f(loc.uBorder, Math.max(0, adv.borderWidth) * dpr)
+                gl.uniform3f(
+                    loc.uShadow,
+                    adv.shadowY * k * dpr,
+                    Math.max(0, adv.shadowBlur) * k * dpr,
+                    clamp(adv.shadowAlpha / 100, 0, 1)
+                )
+                gl.uniform2f(loc.uLook, adv.shade / 30, adv.highlight / 60)
+                gl.clearColor(0, 0, 0, 0)
+                gl.clear(gl.COLOR_BUFFER_BIT)
+                gl.drawArrays(gl.TRIANGLES, 0, 3)
+            }
+
+            // ── overlay: fallback shapes, icon, labels, grain, vignette ──
+            ctx.setTransform(1, 0, 0, 1, 0, 0)
+            ctx.clearRect(0, 0, ui.width, ui.height)
+            // Same buffer size, identity transform: a 1:1 copy of the gooey pass.
+            if (glr) ctx.drawImage(glCanvas, 0, 0)
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+            ctx.filter = "none"
+
+            if (!glr) {
+                ctx.fillStyle = cssOf(bg)
+                ctx.fillRect(0, 0, W, H)
+                ctx.fillStyle = cssOf(colB)
+                stadiumPath(ctx, B, 1)
+                ctx.fill()
+                ctx.fillStyle = cssOf(colA)
+                stadiumPath(ctx, A, 1)
+                ctx.fill()
+            }
+
+            const blurMax = (Math.max(0, p.blur) / 50) * 0.07 * S
+            const f = p.font || {}
+            const family = f.fontFamily || SYSTEM_FONT
+            const weight = f.fontWeight || 600
+            const spacing =
+                typeof f.letterSpacing === "string"
+                    ? f.letterSpacing
+                    : `${Number(f.letterSpacing) || 0}px`
+            // Canvas text never asks for a web font itself; load it, the next frame then draws in it.
+            const fk = `${weight}|${family}`
+            if (fk !== fontKey) {
+                fontKey = fk
+                const doc = root.ownerDocument
+                loadFamily(doc, family)
+                    .then(() => doc.fonts?.load(`${weight} 48px ${family}`))
+                    .catch(() => {})
+            }
+            const fs = parseFloat(f.fontSize) || 48
+            const fontPx = fs * k
+            // Labels keep a quarter of the pill height clear of each round end.
+            const padX = half * 0.5
+            const accCss = cssOf(acc)
+            const cancelCss = cssOf(parseColor(adv.cancelColor, [0.067, 0.067, 0.067, 1]))
+
+            const iconOut = smooth(0, 0.55, pa)
+            drawTrash(
+                ctx,
+                A.cx - (A.hw - half) * 0.85,
+                A.cy,
+                Math.max(1, adv.iconSize) * k * (A.hh / half),
+                accCss,
+                1 - iconOut,
+                blurMax * iconOut,
+                Math.max(1, adv.iconStroke) / 100
+            )
+            const confIn = smooth(0.3, 1, pa)
+            drawLabel(
+                ctx,
+                p.confirmText,
+                A.cx,
+                A.cy,
+                fontPx * lerp(0.85, 1, confIn),
+                accCss,
+                confIn,
+                blurMax * (1 - confIn),
+                family,
+                weight,
+                spacing,
+                pw - padX * 2
+            )
+            const canIn = smooth(0.35, 1, pb)
+            drawLabel(
+                ctx,
+                p.cancelText,
+                B.cx,
+                B.cy,
+                fontPx * lerp(0.7, 1, canIn),
+                cancelCss,
+                canIn,
+                blurMax * (1 - canIn),
+                family,
+                weight,
+                spacing,
+                pw - padX * 2
+            )
+
+            if (adv.vignette > 0) {
+                const g = ctx.createRadialGradient(
+                    W / 2,
+                    H / 2,
+                    Math.min(W, H) * 0.3,
+                    W / 2,
+                    H / 2,
+                    Math.hypot(W, H) * 0.6
+                )
+                g.addColorStop(0, "rgba(0,0,0,0)")
+                g.addColorStop(1, `rgba(0,0,0,${clamp(adv.vignette / 100, 0, 1)})`)
+                ctx.fillStyle = g
+                ctx.fillRect(0, 0, W, H)
+            }
+            if (adv.grain > 0 && grainPattern) {
+                ctx.save()
+                ctx.globalAlpha = clamp(adv.grain / 100, 0, 1) * 0.22
+                ctx.globalCompositeOperation = "overlay"
+                ctx.fillStyle = grainPattern
+                ctx.fillRect(0, 0, W, H)
+                ctx.restore()
+            }
+        }
+        const io = new IntersectionObserver(([e]) => {
+            visible = e.isIntersecting
+            if (visible && !raf) {
+                last = -1
+                raf = requestAnimationFrame(frame)
+            }
+        })
+        io.observe(root)
+        raf = requestAnimationFrame(frame)
+
+        return () => {
+            cancelAnimationFrame(raf)
+            io.disconnect()
+            ro.disconnect()
+            mq?.removeEventListener?.("change", onMq)
+            root.removeEventListener("pointerenter", onMove)
+            root.removeEventListener("pointermove", onMove)
+            root.removeEventListener("pointerleave", onLeave)
+            root.removeEventListener("pointerdown", onDown)
+            window.removeEventListener("pointerup", onUp)
+            window.removeEventListener("pointercancel", onUp)
+            root.style.cursor = ""
+        }
+    }, [])
+
+    const layer: React.CSSProperties = {
+        position: "absolute",
+        inset: 0,
+        width: "100%",
+        height: "100%",
+        display: "block",
+        transformOrigin: "0 0",
+    }
+
+    return (
+        <div
+            ref={rootRef}
+            style={{
+                minWidth: 1200,
+                minHeight: 800,
+                width: "100%",
+                height: "100%",
+                ...style,
+                position: "relative",
+                overflow: "hidden",
+                touchAction: "manipulation",
+                userSelect: "none",
+            }}
+        >
+            {/* Background sits on the canvas, not the root: a root background makes Chrome
+                resample the canvas into its layer under a CSS scale, which reads hazy. */}
+            <canvas ref={uiRef} style={{ ...layer, background, pointerEvents: "none" }} />
+        </div>
+    )
+}
+
+// Control order arranged in the builder.
+
+
+// Defaults from your tweaks in the Originkit inspector.
+GooeyDeleteConfirm.defaultProps = {
+    ...GooeyDeleteConfirm.defaultProps,
+    ...{
+    "accent": "#fa7319"
+},
+}
+
+const __originkitPresetProps = {
+  "background": "#00000000",
+  "accent": "#fa7319"
+};
+
+export default function GooeyDeleteConfirm(props: Record<string, unknown>) {
+  return <__OriginkitBase_GooeyDeleteConfirm {...(__originkitPresetProps as Record<string, unknown>)} {...props} />;
+}
+
+
+
+
+=====================================
+
