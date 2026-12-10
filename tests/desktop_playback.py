@@ -11,7 +11,7 @@ root = Path(__file__).resolve().parents[1]
 backend = ManualDevice()
 api = RecordingFiles(backend)
 window = webview.create_window("Lenlu playback verification", str(root / "ui/index.html"),
-                               js_api=api, hidden=True)
+                               js_api=api, hidden=sys.platform != "darwin")
 errors = []
 
 
