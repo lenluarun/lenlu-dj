@@ -42,7 +42,13 @@ jobs:
       - run: python build.py
       - name: Verify desktop playback through the platform webview
         timeout-minutes: 5
+        env:
+          PYWEBVIEW_LOG: DEBUG
         run: python tests/desktop_playback.py
+      - name: Collect WebKit startup diagnostics
+        if: failure() && runner.os == 'macOS'
+        run: |
+          /usr/bin/log show --last 4m --style compact --predicate '(process == "Python" OR process == "com.apple.WebKit.WebContent") AND (messageType == error OR eventMessage CONTAINS[c] "exception")' | tail -150
       - name: Build Windows installer
         if: runner.os == 'Windows'
         shell: pwsh

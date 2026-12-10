@@ -5,6 +5,9 @@ import traceback
 from pathlib import Path
 
 import webview
+if sys.platform == "darwin":
+    import objc
+    objc.options.verbose = True
 from test_playback import ManualDevice, RecordingFiles
 
 # Isolate the test origin from any installed copy already serving its UI.
