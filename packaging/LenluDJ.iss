@@ -1,5 +1,5 @@
 #ifndef AppRelease
-#define AppRelease "1.1.0"
+#define AppRelease "1.2.0"
 #endif
 [Setup]
 AppId=com.lenlugroups.lenludj
