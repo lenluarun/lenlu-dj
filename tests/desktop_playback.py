@@ -27,6 +27,10 @@ def wait(expression):
 
 def verify():
     try:
+        if not window.events.loaded.wait(90):
+            raise AssertionError(f"Desktop page failed to load at {window.real_url}, "
+                                 f"shown={window.events.shown.is_set()}, "
+                                 f"before_load={window.events.before_load.is_set()}")
         wait("document.getElementById('audioOpen') && !$('audioOpen').hidden")
         window.run_js("$('audioOpen').click()")
         wait("$('audioSettings').open")
@@ -81,7 +85,7 @@ def verify():
 
 
 if __name__ == "__main__":
-    webview.start(verify)
+    webview.start(verify, private_mode=False)
     api._shutdown()
     if errors:
         sys.exit(errors[0])
