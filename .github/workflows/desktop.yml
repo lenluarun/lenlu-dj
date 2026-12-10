@@ -1,0 +1,48 @@
+name: Desktop installers
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/desktop.yml"
+      - "packaging/**"
+      - "ui/**"
+      - "app.py"
+      - "build.py"
+      - "requirements.txt"
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            artifact: Windows-x64
+          - os: macos-15
+            artifact: macOS-Apple-Silicon
+          - os: macos-15-intel
+            artifact: macOS-Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python build.py
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/LenluDJ.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item 'dist/Lenlu DJ.exe', 'packaging/LenluDJ.iss' dist/packages
+      - name: Build macOS installer and app archive
+        if: runner.os == 'macOS'
+        run: bash packaging/macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lenlu-DJ-${{ matrix.artifact }}
+          path: dist/packages/
+          if-no-files-found: error
