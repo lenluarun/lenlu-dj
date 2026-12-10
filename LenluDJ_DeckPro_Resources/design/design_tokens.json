@@ -1,0 +1,89 @@
+{
+  "project": "Lenlu DJ \u2014 DeckPro exact-reference UI recreation",
+  "reference": {
+    "filename": "deckpro_reference_1536x864.png",
+    "width_px": 1536,
+    "height_px": 864,
+    "aspect_ratio": "16:9"
+  },
+  "target_viewport": {
+    "width_px": 1536,
+    "height_px": 864
+  },
+  "palette": {
+    "background": "#080909",
+    "background_deep": "#050606",
+    "panel": "#111211",
+    "panel_alt": "#181815",
+    "border": "#40351F",
+    "border_subtle": "#302719",
+    "gold_primary": "#E7B84D",
+    "gold_bright": "#FFD978",
+    "gold_dim": "#8D6827",
+    "gold_row_selected": "#4A350E",
+    "text_primary": "#F5F1E8",
+    "text_secondary": "#AAA18D",
+    "record_red": "#FF5C4C",
+    "meter_green": "#65B74D",
+    "meter_yellow": "#D4B63B",
+    "meter_red": "#BD4B36"
+  },
+  "layout": {
+    "header": {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 40
+    },
+    "master_waveform": {
+      "x": 0,
+      "y": 40,
+      "width": 1536,
+      "height": 62
+    },
+    "deck_mixer_row": {
+      "x": 10,
+      "y": 109,
+      "width": 1515,
+      "height": 357,
+      "columns": [
+        "left_deck ~35%",
+        "center_mixer ~29%",
+        "right_deck ~35%"
+      ]
+    },
+    "sampler_effects_row": {
+      "x": 10,
+      "y": 470,
+      "width": 1515,
+      "height": 122,
+      "columns": [
+        "left_sampler ~35%",
+        "effects ~29%",
+        "right_sampler ~35%"
+      ]
+    },
+    "browser_row": {
+      "x": 0,
+      "y": 600,
+      "width": 1525,
+      "height": 227,
+      "columns": [
+        "navigation ~190px",
+        "music_library flexible",
+        "queue ~300px"
+      ]
+    },
+    "footer": {
+      "x": 0,
+      "y": 828,
+      "width": 1536,
+      "height": 36
+    }
+  },
+  "notes": [
+    "Coordinates are approximate visual measurements from the supplied screenshot, not verified DOM measurements.",
+    "Use the screenshot as the visual source of truth and compare rendered screenshots at 1536x864.",
+    "Keep existing Lenlu DJ audio engine and JavaScript behavior; map styling to actual repository selectors after inspection."
+  ]
+}

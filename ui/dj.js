@@ -10,7 +10,7 @@ masterGain.connect(limiter);limiter.connect(ceiling);
 ceiling.connect(ctx.destination);ceiling.connect(capture); masterGain.gain.value = .75;
 const decks = [], library = [];
 const status = message => $("notice").textContent = message;
-const colors = ["#43c5f6","#ff726e","#67d4ab","#f3ac68"];
+const colors = ["#e7b84d","#ffcf77","#ca9437","#e4af58"];
 const deckName=i=>i<26?String.fromCharCode(65+i):String(i+1);
 const deckColor=i=>colors[i%colors.length];
 function demo(name,bpm,root) {
@@ -102,13 +102,35 @@ function createDeck(index){
   function seek(p){if(nativeAudio.enabled){if(d.track)command("seek",Math.max(0,Math.min(d.track.buffer.length-1,p*d.track.buffer.sampleRate)));return;}const running=!!d.node;stop();d.offset=p;if(running)play(false);}
   function loopOff(){if(nativeAudio.enabled&&d.loop)command("loop",0,0);d.loop=null;find("[data-loop]").classList.remove("on");}
   function pads(){[...find(".pads").children].forEach((b,i)=>b.classList.toggle("on",d.track?.cues[i]!=null));}
-  d.load=t=>{stop();loopOff();d.track=t;if(nativeAudio.enabled)nativeAudio.load(index,t.buffer);d.offset=0;d.rate=1;d.bpm=t.bpm||120;updateEcho();find(".bpm").value=d.bpm;find("h3").textContent=t.name;pads();};
+  const pitch=document.createElement("input"), pitchValue=document.createElement("output");
+  const pitchControl=document.createElement("label");
+  pitchControl.className="pitchControl";
+  pitch.type="range";pitch.min="-10";pitch.max="10";pitch.step=".1";
+  pitch.setAttribute("aria-label","Deck "+letter+" pitch percent");
+  pitchControl.append(pitch,pitchValue);el.append(pitchControl);
+  function displayPitch(){
+    const percent=(d.rate-1)*100;
+    pitch.value=percent;
+    pitchValue.textContent=(percent>0?"+":"")+percent.toFixed(1)+"%";
+    pitch.setAttribute("aria-valuetext",pitchValue.textContent);
+  }
+  pitch.oninput=()=>{
+    if(d.node&&!nativeAudio.enabled){d.offset=pos();d.started=ctx.currentTime;}
+    d.rate=1+Number(pitch.value)/100;
+    if(d.node){
+      if(nativeAudio.enabled)command("transport",1,d.rate);
+      else d.node.playbackRate.value=d.rate;
+    }
+    updateEcho();displayPitch();
+  };
+  displayPitch();
+  d.load=t=>{stop();loopOff();d.track=t;if(nativeAudio.enabled)nativeAudio.load(index,t.buffer);d.offset=0;d.rate=1;displayPitch();d.bpm=t.bpm||120;updateEcho();find(".bpm").value=d.bpm;find("h3").textContent=t.name;el.dataset.duration=formatTime(t.buffer.duration);pads();if(window.deckProFilter)render();};
   d.play=play;d.seek=seek;d.stop=stop;d.pos=pos;d.pads=pads;
   find("[data-play]").onclick=()=>d.node?stop():play();
   find("[data-start]").onclick=()=>{stop();loopOff();seek(0);d.offset=0;};
   find("[data-loop]").onclick=()=>{if(!d.track)return;const p=pos();if(d.loop)loopOff();else{const beat=60/d.bpm,start=Math.floor(p/beat)*beat,end=Math.min(start+Number(find("[data-beats]").value)*beat,d.track.buffer.duration);if(end<=start)return;d.loop={start,end};if(nativeAudio.enabled)command("loop",Math.floor(start*d.track.buffer.sampleRate),Math.floor(end*d.track.buffer.sampleRate));find("[data-loop]").classList.add("on");}seek(p);};
   find(".bpm").onchange=e=>{const n=Number(e.target.value);if(n>=20&&n<=400){d.bpm=n;updateEcho();}else e.target.value=d.bpm;};
-  find("[data-sync]").onclick=()=>{const leader=decks.find(x=>x!==d&&x.node);if(!leader||!d.track)return status("Play a reference deck to sync tempo and beat phase.");const p=pos(),b=60/d.bpm;stop();loopOff();d.rate=leader.bpm*leader.rate/d.bpm;updateEcho();d.offset=Math.min(d.track.buffer.duration,Math.floor(p/b)*b+(leader.pos()*leader.bpm/60%1)*b);seek(d.offset);play();};
+  find("[data-sync]").onclick=()=>{const leader=decks.find(x=>x!==d&&x.node);if(!leader||!d.track)return status("Play a reference deck to sync tempo and beat phase.");const p=pos(),b=60/d.bpm;stop();loopOff();d.rate=leader.bpm*leader.rate/d.bpm;displayPitch();updateEcho();d.offset=Math.min(d.track.buffer.duration,Math.floor(p/b)*b+(leader.pos()*leader.bpm/60%1)*b);seek(d.offset);play();};
   const canvas=find("canvas");
   canvas.onpointerdown=e=>{if(d.track){const bounds=canvas.getBoundingClientRect();loopOff();seek((e.clientX-bounds.left)/bounds.width*d.track.buffer.duration);}};
   ["Low","Mid","High","Level"].forEach((name,i)=>{const label=document.createElement("label");label.textContent=name;const r=document.createElement("input");r.type="range";r.min=i===3?0:-24;r.max=i===3?1:12;r.step=.01;r.value=i===3?1:0;r.oninput=()=>{if(i===3){level=Number(r.value);if(nativeAudio.enabled)command("mix",level,Number(pfl));}(i===3?gain.gain:eq[i].gain).setTargetAtTime(Number(r.value),ctx.currentTime,.01);};if(i!==3)webEffects.push(r);label.append(r);find(".controls").append(label);});
@@ -139,9 +161,10 @@ function createDeck(index){
   if(nativeAudio.enabled)d.enableNative();
   return d;
 }
+function formatTime(s){return Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");}
 function render(){
   $("tracks").replaceChildren();
-  library.filter(t=>!window.trackFilter || window.trackFilter(t)).filter(t=>t.name.toLowerCase().includes($("search").value.toLowerCase())).forEach(t=>{
+  library.filter(t=>!window.deckProFilter || window.deckProFilter(t)).filter(t=>!window.trackFilter || window.trackFilter(t)).filter(t=>t.name.toLowerCase().includes($("search").value.toLowerCase())).forEach(t=>{
     const row=document.createElement("div");row.className="row";
     const name=document.createElement("strong");name.textContent=t.name;
     const meta=document.createElement("span");meta.textContent=(t.bpm?t.bpm+" BPM · ":"")+Math.round(t.buffer.duration)+" s";
@@ -157,7 +180,7 @@ function render(){
       loads.append(select,load);
     }
     const enqueue=document.createElement("button");enqueue.textContent="+ Queue";enqueue.onclick=()=>enqueueTrack(t);loads.append(enqueue);
-    row.append(name,meta,loads); document.dispatchEvent(new CustomEvent("trackrow",{detail:{row,track:t}}));$("tracks").append(row);
+    const duration=document.createElement("span");duration.textContent=formatTime(t.buffer.duration);meta.textContent=t.bpm||"—";row.append(name,meta,duration,loads); document.dispatchEvent(new CustomEvent("trackrow",{detail:{row,track:t}}));$("tracks").append(row);
   });
 }
 function layout(){

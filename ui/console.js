@@ -3,9 +3,9 @@ const collection=JSON.parse(localStorage.getItem("lenlu.collection")||'{"favorit
 function saveCollection(){localStorage.setItem("lenlu.collection",JSON.stringify(collection));}
 let view="All tracks";
 function listing(){
-  document.querySelector("h2").textContent=view;
+  $("listTitle").textContent=view;
   window.trackFilter=t=>view==="All tracks" || (view==="Favorites"?collection.favorites:view==="Play history"?collection.history:collection.crates[view]||[]).includes(t.name);
-  for(const button of document.querySelectorAll("nav button"))button.classList.toggle("selected",button.textContent===view);
+  for(const button of document.querySelectorAll(".sources button"))button.classList.toggle("selected",button.textContent===view);
   render();
 }
 function choose(button,name){button.onclick=()=>{view=name;listing();};}
@@ -27,7 +27,7 @@ const widgets=[];
 function buildWidget(d,i){
  const channel=document.createElement("section");channel.className="strip";channel.style.setProperty("--color",deckColor(i));const title=document.createElement("b");title.textContent=deckName(i);channel.append(title,d.el.querySelector(".controls"));
  const meter=document.createElement("meter");meter.min=0;meter.max=1;channel.append(meter);$("strips").append(channel);
- const platter=document.createElement("button");platter.className="platter";platter.title="Drag horizontally to scrub";platter.setAttribute("aria-label","Scrub deck "+deckName(i));platter.innerHTML='<span><b>LENLU</b><small>DJ</small></span>';
+ const platter=document.createElement("button");platter.className="platter";platter.title="Drag horizontally to scrub";platter.setAttribute("aria-label","Scrub deck "+deckName(i));platter.innerHTML='<span aria-hidden="true">▂▅█▆▃</span>';
  const panel=document.createElement("div");panel.className="hardware";d.el.querySelector(".transport").before(panel);panel.append(platter);
  const pads=d.el.querySelector(".pads"),tools=document.createElement("div");tools.className="padgroup";tools.innerHTML="<small>HOT CUES</small>";tools.append(pads);panel.append(tools);
  let start=0,origin=0;
@@ -140,7 +140,7 @@ function showQueue(){
    item.append(track.name+" ",remove);list.append(item);
  });
  const seconds=Math.ceil(queue.reduce((total,t)=>total+t.buffer.duration,0));
- $("queueTime").textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" queued";
+ $("queueTime").textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" queued";if(window.deckProFilter)render();
 }
 function enqueueTrack(track){queue.push(track);showQueue();$("queuePanel").open=true;}
 function nextQueued(){

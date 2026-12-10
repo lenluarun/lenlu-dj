@@ -1,0 +1,1 @@
+{"name":"lenlu-deckpro-controls","private":true,"type":"module","scripts":{"build":"node bundle.mjs"},"dependencies":{"esbuild":"^0.25.0","framer-motion":"^12.0.0","react":"^19.0.0","react-dom":"^19.0.0"}}

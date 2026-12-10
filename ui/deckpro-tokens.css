@@ -1,0 +1,39 @@
+:root {
+  color-scheme: dark;
+  --dp-bg: #080909;
+  --dp-bg-deep: #050606;
+  --dp-panel: #111211;
+  --dp-panel-alt: #181815;
+  --dp-border: #40351F;
+  --dp-border-subtle: #302719;
+  --dp-gold: #E7B84D;
+  --dp-gold-bright: #FFD978;
+  --dp-gold-dim: #8D6827;
+  --dp-gold-selected: #4A350E;
+  --dp-text: #F5F1E8;
+  --dp-muted: #AAA18D;
+  --dp-record: #FF5C4C;
+  --dp-meter-green: #65B74D;
+  --dp-meter-yellow: #D4B63B;
+  --dp-meter-red: #BD4B36;
+}
+
+  
+  .fader { position:relative; touch-action:none; outline:none; }
+  .fader.h { width:260px; height:56px; }
+  .fader.v { width:56px; height:220px; }
+  .slot { position:absolute; background:#000; border-radius:3px;
+          box-shadow:inset 0 0 4px #000, 0 0 0 1px #333; }
+  .h .slot { left:8px; right:8px; top:50%; height:6px; transform:translateY(-50%); }
+  .v .slot { top:8px; bottom:8px; left:50%; width:6px; transform:translateX(-50%); }
+  .ticks { position:absolute; inset:0; opacity:.5;
+           background:repeating-linear-gradient(90deg,#666 0 1px,transparent 1px 10%); }
+  .v .ticks { background:repeating-linear-gradient(180deg,#666 0 1px,transparent 1px 10%); }
+  .cap { position:absolute; background:linear-gradient(#555,#222 45%,#333);
+         border:1px solid #666; border-radius:4px; box-shadow:0 3px 6px #000; }
+  .h .cap { width:30px; height:48px; top:4px; }
+  .v .cap { height:30px; width:48px; left:4px; }
+  .cap::after { content:""; position:absolute; background:#ff3b3b; }
+  .h .cap::after { left:50%; top:4px; bottom:4px; width:2px; margin-left:-1px; }
+  .v .cap::after { top:50%; left:4px; right:4px; height:2px; margin-top:-1px; }
+  .fader:focus-visible .cap { border-color:#4af; }

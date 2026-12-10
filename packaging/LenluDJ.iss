@@ -1,5 +1,5 @@
 #ifndef AppRelease
-#define AppRelease "1.3.0"
+#define AppRelease "1.4.0"
 #endif
 [Setup]
 AppId=com.lenlugroups.lenludj
@@ -23,5 +23,5 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\dist\Lenlu DJ.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Lenlu DJ"; Filename: "{app}\Lenlu DJ.exe"
-Name: "{userdesktop}\Lenlu DJ"; Filename: "{app}\Lenlu DJ.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\Lenlu DJ"; Filename: "{app}\Lenlu DJ.exe"; AppUserModelID: "com.lenlugroups.lenludj"
+Name: "{userdesktop}\Lenlu DJ"; Filename: "{app}\Lenlu DJ.exe"; AppUserModelID: "com.lenlugroups.lenludj"; WorkingDir: "{app}"; Tasks: desktopicon

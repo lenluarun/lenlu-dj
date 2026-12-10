@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeckPro — DJ Workstation</title>
+<style>
+:root{--bg:#080909;--panel:#111211;--line:#39301d;--gold:#e7b84d;--gold2:#ffd978;--muted:#aaa18d;--text:#f5f1e8}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0%,#282013 0,#0b0c0b 48%,#050606 100%);color:var(--text);font:14px Inter,system-ui,Arial,sans-serif}
+button,input{font:inherit}button{cursor:pointer;color:var(--text);background:linear-gradient(#24231f,#111210);border:1px solid #4b4028;border-radius:7px;padding:9px 13px}button:hover,.active{border-color:var(--gold);color:var(--gold2);box-shadow:0 0 12px #dba52c33}
+header{height:54px;display:flex;align-items:center;gap:28px;padding:0 20px;border-bottom:1px solid var(--line);background:#090a09}
+.brand{font-size:20px;font-weight:800;color:var(--gold);letter-spacing:.4px;margin-right:35px}.brand span{font-size:23px}
+nav{display:flex;gap:26px;align-items:center}nav button{border:0;background:none;border-radius:0;padding:17px 6px;color:#d7d1c4}nav button.active{border-bottom:2px solid var(--gold);box-shadow:none}
+.topright{margin-left:auto;color:var(--muted);display:flex;gap:22px;align-items:center}.rec{color:#ff5c4c}
+.masterwave{height:62px;margin:8px 12px;background:#0d0e0d;border:1px solid var(--line);border-radius:7px;overflow:hidden;position:relative;display:flex;align-items:center;padding:0 8px}
+.wave{height:42px;flex:1;background:repeating-linear-gradient(90deg,transparent 0 3px,#d99f32 3px 4px,transparent 4px 6px);clip-path:polygon(0 48%,2% 40%,4% 58%,6% 20%,8% 72%,10% 36%,12% 55%,14% 12%,16% 75%,18% 32%,20% 61%,22% 22%,24% 78%,26% 38%,28% 58%,30% 15%,32% 70%,34% 28%,36% 62%,38% 18%,40% 80%,42% 35%,44% 56%,46% 20%,48% 75%,50% 35%,52% 60%,54% 12%,56% 80%,58% 28%,60% 65%,62% 22%,64% 72%,66% 35%,68% 58%,70% 14%,72% 80%,74% 30%,76% 62%,78% 18%,80% 75%,82% 35%,84% 58%,86% 15%,88% 80%,90% 32%,92% 62%,94% 18%,96% 75%,98% 35%,100% 50%)}
+main{padding:0 12px 12px}.decks{display:grid;grid-template-columns:1fr .86fr 1fr;gap:8px}.panel{background:linear-gradient(145deg,#171815,#0b0c0b);border:1px solid var(--line);border-radius:8px;box-shadow:inset 0 1px #ffffff08;padding:12px;min-width:0}
+.deckhead{display:flex;align-items:center;gap:12px}.cover{width:65px;height:65px;border-radius:7px;background:linear-gradient(135deg,#9a6124,#17120c 60%,#edbd55);display:grid;place-items:center;font-size:27px}.cover.blue{background:linear-gradient(135deg,#327e9e,#151326 60%,#b68de0)}
+.track{flex:1;min-width:0}.track strong{font-size:17px}.sub{color:var(--muted);margin-top:5px}.bpm{text-align:right;font-size:17px}.bpm small{display:block;color:var(--muted);font-size:11px}
+.miniwave{height:35px;margin:12px 0 9px;border-radius:4px;background:repeating-linear-gradient(90deg,#b9822c 0 2px,transparent 2px 4px),linear-gradient(90deg,#5b3b13,#17130d);position:relative;opacity:.9}
+.miniwave:after{content:"";position:absolute;left:22%;top:-3px;height:42px;width:2px;background:#ffe08a;box-shadow:0 0 8px #ffd15d}
+.controls{display:flex;gap:8px}.controls button{flex:1}.play{background:linear-gradient(#f6d27b,#b27a20);color:#17120a;font-weight:800;border-color:#ffe08a}
+.platterwrap{display:flex;justify-content:center;align-items:center;padding:12px 0 2px}.platter{width:154px;height:154px;border-radius:50%;border:7px solid #29261e;background:repeating-radial-gradient(circle,#171817 0 3px,#25241f 4px 6px);box-shadow:0 0 0 2px #a87924,0 0 22px #dba52c44;display:grid;place-items:center}.platter:before{content:"";position:absolute;width:80px;height:80px;border-radius:50%;border:2px solid var(--gold);background:radial-gradient(circle,#3a3323,#090a09 70%)}.platter span{z-index:1;color:var(--gold);font-size:25px}
+.center{padding:12px}.tabs{display:flex;justify-content:space-around;border-bottom:1px solid var(--line);padding-bottom:9px}.tabs button{border:0;background:none}.knobs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0}.knobbox{text-align:center;color:var(--muted);font-size:11px}.knob{width:39px;height:39px;border-radius:50%;margin:0 auto 6px;border:2px solid #9c772f;background:radial-gradient(circle at 35% 30%,#5c5648,#151614 60%);box-shadow:0 3px 8px #000;position:relative}.knob:after{content:"";position:absolute;width:2px;height:10px;background:var(--gold2);top:2px;left:17px}
+.faders{display:flex;justify-content:space-around;gap:12px;height:145px}.fader{width:35px;position:relative;background:linear-gradient(90deg,transparent 45%,#54482e 46%,#54482e 52%,transparent 53%)}.fader input{position:absolute;inset:0;width:100%;height:100%;writing-mode:vertical-lr;direction:rtl;appearance:slider-vertical;accent-color:var(--gold)}
+.meters{display:flex;gap:5px;align-items:end;height:145px}.meter{width:8px;height:100%;border-radius:4px;background:linear-gradient(to top,#65b74d 0 55%,#d4b63b 55% 82%,#bd4b36 82%);opacity:.85}
+.cross{margin-top:12px;text-align:center;color:var(--muted);font-size:11px}.cross input{width:80%;accent-color:var(--gold)}
+.lower{display:grid;grid-template-columns:1.05fr .9fr 1.05fr;gap:8px;margin-top:8px}.sectiontitle{font-weight:700;color:var(--gold);letter-spacing:.5px;margin-bottom:10px}.pads{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.pad{padding:12px 3px;text-align:center;font-size:12px}.pad span{display:block;font-size:19px;margin-bottom:5px;color:var(--gold)}
+.fxrow{display:flex;gap:12px;align-items:center;justify-content:space-around}.fxcontrol{text-align:center;color:var(--muted);font-size:11px}.fxcontrol .knob{width:43px;height:43px}
+.library{display:grid;grid-template-columns:155px 1fr 260px;gap:8px;margin-top:8px}.sidebar button{display:block;width:100%;text-align:left;margin:3px 0;border:0;background:transparent}.sidebar button.active{background:#3a2a0e}.search{width:100%;padding:9px;background:#090a09;border:1px solid var(--line);border-radius:6px;color:var(--text);margin-bottom:8px}
+table{width:100%;border-collapse:collapse;text-align:left}th{color:var(--muted);font-weight:500;font-size:12px}td,th{padding:9px 8px;border-bottom:1px solid #28271f}tbody tr{cursor:pointer}tbody tr:hover,tbody tr.selected{background:#4a350e}td:first-child{color:var(--gold)}.queueitem{display:flex;justify-content:space-between;padding:9px 2px;border-bottom:1px solid #29271f;font-size:12px}
+footer{padding:10px 18px;color:var(--gold);border-top:1px solid var(--line);font-size:12px}
+@media(max-width:900px){.decks{grid-template-columns:1fr 1fr}.center{grid-column:1/-1;grid-row:2}.lower{grid-template-columns:1fr 1fr}.library{grid-template-columns:110px 1fr}.queuepanel{grid-column:1/-1}.topright{display:none}}
+@media(max-width:600px){header{gap:8px;padding:0 10px}.brand{margin:0;font-size:16px}nav{gap:4px}nav button{font-size:11px;padding:12px 3px}.decks,.lower,.library{grid-template-columns:1fr}.center{grid-column:auto;grid-row:auto}.sidebar{display:flex;overflow:auto}.sidebar button{white-space:nowrap;width:auto}.queuepanel{grid-column:auto}.masterwave{height:45px}.platter{width:125px;height:125px}}
+</style>
+</head>
+<body>
+<header><div class="brand"><span>♫</span> DeckPro</div><nav><button class="active">DJ</button><button>LIBRARY</button><button>FX</button><button>SAMPLER</button><button>SETTINGS</button></nav><div class="topright"><span>🎧</span><span class="rec">● REC</span><span id="clock">10:24 PM</span></div></header>
+<div class="masterwave"><div class="wave"></div><div class="wave"></div></div>
+<main>
+<div class="decks">
+<section class="panel"><div class="deckhead"><div class="cover">♫</div><div class="track"><strong>Feel the Beat</strong><div class="sub">DJ Nova · House</div></div><div class="bpm">128.00<small>BPM · +0.0%</small></div></div><div class="miniwave"></div><div class="controls"><button>CUE</button><button class="play" data-play="left">▶ PLAY</button><button>SYNC</button></div><div class="platterwrap"><div class="platter"><span>♫</span></div></div><div class="controls"><button>−</button><button>Pitch −</button><button>Pitch +</button><button>+</button></div></section>
+<section class="panel center"><div class="tabs"><button class="active">MIXER</button><button>EQ</button><button>FX</button><button>SAMPLER</button></div><div class="knobs"><div class="knobbox"><div class="knob"></div>LOW</div><div class="knobbox"><div class="knob"></div>MID</div><div class="knobbox"><div class="knob"></div>HIGH</div><div class="knobbox"><div class="knob"></div>GAIN</div><div class="knobbox"><div class="knob"></div>LOW</div><div class="knobbox"><div class="knob"></div>MID</div><div class="knobbox"><div class="knob"></div>HIGH</div><div class="knobbox"><div class="knob"></div>GAIN</div></div><div class="faders"><div class="fader"><input type="range" min="0" max="100" value="75"></div><div class="fader"><input type="range" min="0" max="100" value="85"></div><div class="meters"><div class="meter"></div><div class="meter"></div></div><div class="fader"><input type="range" min="0" max="100" value="80"></div><div class="fader"><input type="range" min="0" max="100" value="70"></div></div><div class="cross">CROSSFADER<br><input type="range" min="0" max="100" value="50"></div></section>
+<section class="panel"><div class="deckhead"><div class="cover blue">◉</div><div class="track"><strong>Rising Melody</strong><div class="sub">DJ Zenith · Trance</div></div><div class="bpm">126.00<small>BPM · +0.0%</small></div></div><div class="miniwave"></div><div class="controls"><button>CUE</button><button class="play" data-play="right">▶ PLAY</button><button>SYNC</button></div><div class="platterwrap"><div class="platter"><span>♫</span></div></div><div class="controls"><button>−</button><button>Pitch −</button><button>Pitch +</button><button>+</button></div></section>
+</div>
+<div class="lower">
+<section class="panel"><div class="sectiontitle">SAMPLER · DECK A</div><div class="pads"><button class="pad"><span>♬</span>Kick</button><button class="pad"><span>✣</span>Clap</button><button class="pad"><span>◉</span>Snare</button><button class="pad"><span>♩</span>Hi-Hat</button><button class="pad"><span>🎙</span>Vocal</button><button class="pad"><span>✧</span>Airhorn</button><button class="pad"><span>✦</span>Impact</button><button class="pad"><span>＋</span>Load</button></div></section>
+<section class="panel"><div class="sectiontitle">EFFECTS</div><div class="fxrow"><select id="effect"><option>Reverb</option><option>Echo</option><option>Delay</option><option>Flanger</option><option>Filter</option></select><div class="fxcontrol"><div class="knob"></div>Mix</div><div class="fxcontrol"><div class="knob"></div>Size</div><div class="fxcontrol"><div class="knob"></div>Decay</div><button id="fxToggle">OFF</button></div></section>
+<section class="panel"><div class="sectiontitle">SAMPLER · DECK B</div><div class="pads"><button class="pad"><span>♬</span>Kick</button><button class="pad"><span>✣</span>Clap</button><button class="pad"><span>◉</span>Snare</button><button class="pad"><span>♩</span>Hi-Hat</button><button class="pad"><span>🎙</span>Vocal</button><button class="pad"><span>✧</span>Airhorn</button><button class="pad"><span>✦</span>Impact</button><button class="pad"><span>＋</span>Load</button></div></section>
+</div>
+<div class="library">
+<aside class="panel sidebar"><div class="sectiontitle">COLLECTION</div><button class="active">♫ Library</button><button>☷ Playlists</button><button>≡ Queue</button><button>◷ History</button><button>★ Favorites</button><button>▣ Crates</button></aside>
+<section class="panel"><input id="search" class="search" placeholder="⌕ Search tracks, artists, genres…"><table><thead><tr><th>#</th><th>Title</th><th>Artist</th><th>Genre</th><th>BPM</th><th>Key</th><th>Time</th></tr></thead><tbody id="tracks"></tbody></table></section>
+<aside class="panel queuepanel"><div class="sectiontitle">QUEUE <button id="clearQueue" style="float:right;padding:3px 8px">Clear</button></div><div id="queue"></div></aside>
+</div>
+</main><footer id="status">● Ready to mix — Select a track or start a deck.</footer>
+<script>
+const songs=[
+ ["Feel the Beat","DJ Nova","House","128","Am","07:12"],
+ ["Rising Melody","DJ Zenith","Trance","126","Gm","06:49"],
+ ["Electric Dreams","Audio Link","Progressive House","130","Em","07:20"],
+ ["Midnight Vibes","DJ Pulse","Deep House","122","Cm","06:15"],
+ ["Summer Nights","The Beatmasters","House","124","Gm","06:52"],
+ ["Lost in Music","DJ Nova","Progressive","127","Dm","07:03"],
+ ["Golden Hour","Luna Wave","Melodic Techno","124","F#m","05:58"]
+];
+let queue=[0,1,2];const tbody=document.querySelector("#tracks"),q=document.querySelector("#queue"),status=document.querySelector("#status");
+function renderTracks(filter=""){tbody.innerHTML="";songs.forEach((s,i)=>{if(!s.join(" ").toLowerCase().includes(filter.toLowerCase()))return;let tr=document.createElement("tr");tr.innerHTML=`<td>${i+1}</td><td>${s[0]}</td><td>${s[1]}</td><td>${s[2]}</td><td>${s[3]}</td><td>${s[4]}</td><td>${s[5]}</td>`;tr.onclick=()=>{document.querySelectorAll("tbody tr").forEach(x=>x.classList.remove("selected"));tr.classList.add("selected");queue.push(i);renderQueue();status.textContent="Added to queue: "+s[0];};tbody.appendChild(tr)})}
+function renderQueue(){q.innerHTML=queue.map((i,n)=>`<div class="queueitem"><span>${n+1}. ${songs[i][0]}<br><small style="color:#aaa">${songs[i][1]}</small></span><span>${songs[i][5]}</span></div>`).join("")||'<small style="color:#aaa">Queue is empty</small>'}
+document.querySelector("#search").addEventListener("input",e=>renderTracks(e.target.value));
+document.querySelector("#clearQueue").onclick=()=>{queue=[];renderQueue();status.textContent="Queue cleared."};
+document.querySelectorAll("[data-play]").forEach(b=>b.onclick=()=>{let playing=b.dataset.state!=="playing";b.dataset.state=playing?"playing":"paused";b.textContent=playing?"Ⅱ PAUSE":"▶ PLAY";status.textContent=(playing?"Playing":"Paused")+" deck "+b.dataset.play.toUpperCase()+" (visual demo only)."});
+document.querySelectorAll(".pad").forEach(b=>b.onclick=()=>{b.classList.add("active");status.textContent="Sampler pad: "+b.textContent.trim()+" (visual trigger).";setTimeout(()=>b.classList.remove("active"),180)});
+document.querySelector("#fxToggle").onclick=e=>{let on=e.target.textContent==="OFF";e.target.textContent=on?"ON":"OFF";e.target.classList.toggle("active",on);status.textContent="Effect "+document.querySelector("#effect").value+" "+(on?"enabled":"disabled")+" (visual demo)."};
+document.querySelectorAll(".sidebar button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".sidebar button").forEach(x=>x.classList.remove("active"));b.classList.add("active");status.textContent=b.textContent.trim()+" selected."});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));b.classList.add("active");status.textContent=b.textContent+" workspace selected."});
+renderTracks();renderQueue();
+</script>
+</body></html>
