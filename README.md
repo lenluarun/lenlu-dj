@@ -47,7 +47,7 @@ The library sidebar supports favorites, play history and named crates. Create a 
 | Hardware | MIDI/HID support, device mappings, DVS, CDJ integration, USB export, OSC, DMX and Ableton Link |
 | Services and output | Licensed streaming integrations, cloud sync, radio broadcasting, social uploads, additional recording codecs and streaming recording restrictions |
 | Video and timeline | Video decks and export, karaoke queues, visualizations, multitrack timeline, transition automation, plugin hosting and DAW interchange |
-| Distribution | macOS build and runtime validation, signed installers, device compatibility tests, localization and skins |
+| Distribution | Physical macOS device validation, signed installers, device compatibility tests, localization and skins |
 
 ## Releases and automatic updates
 

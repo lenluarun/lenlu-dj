@@ -70,7 +70,7 @@ Install Python 3.11 dependencies with `python -m pip install -r requirements.txt
 
 Windows x64, Python 3.11.9, Zig and PyInstaller 6.22.3. Four existing mixer tests, one schema test and five playback bridge tests passed. The desktop test used the actual WebView2 file-import handler with two stereo WAV fixtures, clicked library load and transport buttons, moved the level slider, toggled PFL, compared every captured output sample and checked the waveform position against rendered frames. The Windows one-file executable and Inno Setup installer built. Archive inspection found the updated UI, Python playback module, mixer DLL, PortAudio DLL and SQLite schema.
 
-PortAudio enumerated two stereo WDM-KS headphone endpoints (indices 23 and 27), each advertising 44.1 kHz among the offered rates. Both failed to start at 256 frames with PortAudio error -9999. No four-channel interface was available. Physical routing, actual latency, dropout behavior and physical unplug remain unverified. macOS Intel and Apple Silicon builds and runtime tests require a Mac.
+PortAudio enumerated two stereo WDM-KS headphone endpoints (indices 23 and 27), each advertising 44.1 kHz among the offered rates. Both failed to start at 256 frames with PortAudio error -9999. No four-channel interface was available. Physical routing, actual latency, dropout behavior and physical unplug remain unverified. The GitHub Actions Windows, Intel Mac and Apple Silicon jobs built the installers and passed the desktop playback test using a deterministic device. The Windows job also installed setup and verified the desktop shortcut target and executable hash. [Cross-platform verification](https://github.com/lenluarun/lenlu-dj/actions/runs/48537814775).
 
 ### Physical acceptance procedure
 
