@@ -24,7 +24,7 @@ elif platform.system() == "Darwin":
 else:
     raise SystemExit("Build on Windows or macOS.")
 subprocess.run(command, cwd=output, check=True)
-for test in (["tests/test_mixer.py", str(binary)], ["tests/test_schema.py"]):
+for test in (["tests/test_mixer.py", str(binary)], ["tests/test_schema.py"], ["tests/test_playback.py"]):
     subprocess.run([sys.executable, *test, "-v"], cwd=base, check=True)
 
 args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--windowed", "--name", "Lenlu DJ",

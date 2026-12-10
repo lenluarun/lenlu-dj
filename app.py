@@ -7,7 +7,10 @@ import webview
 from updater import ReleaseUpdater
 
 
-class RecordingFiles:
+from playback import Playback
+
+
+class RecordingFiles(Playback):
     def save_recording(self, audio, extension):
         if extension not in {"mp4", "webm"}:
             raise ValueError("Unsupported recording format")
@@ -23,9 +26,13 @@ class RecordingFiles:
 
 if __name__ == "__main__":
     page = Path(__file__).resolve().parent / "ui" / "index.html"
-    webview.create_window("Lenlu DJ · Lenlu Groups", str(page), js_api=RecordingFiles(),
+    api = RecordingFiles()
+    webview.create_window("Lenlu DJ · Lenlu Groups", str(page), js_api=api,
                           width=1440, height=940, min_size=(900, 650), background_color="#10141c")
     updater = ReleaseUpdater()
     threading.Thread(target=updater.check, daemon=True).start()
-    webview.start(private_mode=False)
+    try:
+        webview.start(private_mode=False)
+    finally:
+        api._shutdown()
     updater.apply_on_exit()

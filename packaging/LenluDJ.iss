@@ -1,5 +1,5 @@
 #ifndef AppRelease
-#define AppRelease "1.2.0"
+#define AppRelease "1.3.0"
 #endif
 [Setup]
 AppId=com.lenlugroups.lenludj
@@ -16,8 +16,12 @@ UninstallDisplayIcon={app}\Lenlu DJ.exe
 Compression=lzma2
 SolidCompression=yes
 
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
 [Files]
 Source: "..\dist\Lenlu DJ.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Lenlu DJ"; Filename: "{app}\Lenlu DJ.exe"
+Name: "{userdesktop}\Lenlu DJ"; Filename: "{app}\Lenlu DJ.exe"; WorkingDir: "{app}"; Tasks: desktopicon

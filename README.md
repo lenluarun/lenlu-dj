@@ -1,10 +1,20 @@
 # Lenlu DJ
 
-Lenlu DJ is a local-file performance mixer and a digital product of Lenlu Groups. Start with the two synthesized demo loops or import music from your computer. The desktop application uses Web Audio through WebView2 on Windows and WebKit on macOS.
+Lenlu DJ is a local-file performance mixer and a digital product of Lenlu Groups. Start with the two synthesized demo loops or import music from your computer. The desktop offers native deck playback with independent headphone cueing alongside the existing Web Audio mode.
 
 ## Run
 
 Open `dist/Lenlu DJ.exe` on Windows. To run from source with Python 3.11, install the dependencies with `python -m pip install -r requirements.txt` and launch `python app.py`. To build a standalone distribution, run `python build.py` on the target operating system. macOS builds require a Mac. The builds are unsigned.
+
+On Windows, run `Lenlu-DJ-Setup.exe` and leave **Create a desktop shortcut** selected to add Lenlu DJ to your desktop. Clear the checkbox to keep only the Start menu shortcut.
+
+## Native playback and headphone cueing
+
+From source, run `python build.py` once before `python app.py` to compile the native engine. In the desktop app, open **Audio output**, select the interface, sample rate and requested buffer size, then choose **Use native output**. For a four-output interface, assign master to **1 / 2** and headphones to **3 / 4**. Connect the headphone monitor to that second pair. A stereo endpoint supports master only.
+
+Import two local tracks and use **Load A** and **Load B**. Center the crossfader, raise A’s Level, lower B’s Level to zero, enable **Headphones** on B, and play both decks. Toggling B’s headphones changes only the pre-fader cue bus. Clicking the waveform seeks the native transport.
+
+Output settings last for the session. Applying settings stops and reloads decks. **Use Web Audio** restores browser deck effects, meters and recording. Sampler and line-in remain on the browser output. Native files are decoded in memory, and loading a long track can take time and additional memory. Separate devices with independent clocks are outside this milestone. See [architecture, verification results and hardware procedure](ARCHITECTURE.md).
 
 ## Perform
 

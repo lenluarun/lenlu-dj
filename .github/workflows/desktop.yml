@@ -9,6 +9,7 @@ on:
       - "packaging/**"
       - "ui/**"
       - "app.py"
+      - "playback.py"
       - "updater.py"
       - "native/**"
       - "library/**"
@@ -39,6 +40,9 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - run: python build.py
+      - name: Verify desktop playback through the platform webview
+        timeout-minutes: 5
+        run: python tests/desktop_playback.py
       - name: Build Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -47,6 +51,18 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppRelease=$version" packaging/LenluDJ.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item 'dist/Lenlu DJ.exe', 'packaging/LenluDJ.iss' dist/packages
+      - name: Verify installed Windows desktop shortcut
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Start-Process -FilePath 'dist/packages/Lenlu-DJ-Setup.exe' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon' -Wait -PassThru -WindowStyle Hidden
+          if ($setup.ExitCode) { exit $setup.ExitCode }
+          $link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Lenlu DJ.lnk'
+          if (!(Test-Path -LiteralPath $link)) { throw "Missing desktop shortcut" }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          $expected = Join-Path $env:LOCALAPPDATA 'Programs/Lenlu DJ/Lenlu DJ.exe'
+          if ($target -ne [IO.Path]::GetFullPath($expected)) { throw "Unexpected shortcut target" }
+          if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash 'dist/Lenlu DJ.exe').Hash) { throw "Installed binary mismatch" }
       - name: Build macOS installer and app archive
         if: runner.os == 'macOS'
         run: bash packaging/macos.sh

@@ -37,7 +37,7 @@ function add(track){track.peaks=peaks(track.buffer);track.cues=Array(8).fill(nul
 function createDeck(index){
   const el=document.createElement("article"),letter=deckName(index);
   el.className="deck";el.style.setProperty("--color",deckColor(index));
-  el.innerHTML='<div class="row"><span class="tag">DECK '+letter+'</span><h3>Empty deck</h3><span class="meta">0:00</span></div><canvas width="960" height="150" class="wave" aria-label="Track overview, click to seek"></canvas><div class="transport"><button data-play>Play</button><button data-start>Cue</button><button data-loop>Loop</button><select data-beats aria-label="Loop length"><option>4</option><option>8</option><option>16</option></select><button data-sync>Sync</button><button data-quantize aria-pressed="false" title="Snap new hot cues to the nearest beat">Quantize</button><label>BPM <input class="bpm" type="number" min="20" max="400" step=".1"></label></div><div class="controls"></div><div class="pads"></div>';
+  el.innerHTML='<div class="row"><span class="tag">DECK '+letter+'</span><h3>Empty deck</h3><span class="meta">0:00</span></div><canvas width="960" height="150" class="wave" aria-label="Track overview, click to seek"></canvas><div class="transport"><button data-play>Play</button><button data-pfl disabled aria-pressed="false">Headphones</button><button data-start>Cue</button><button data-loop>Loop</button><select data-beats aria-label="Loop length"><option>4</option><option>8</option><option>16</option></select><button data-sync>Sync</button><button data-quantize aria-pressed="false" title="Snap new hot cues to the nearest beat">Quantize</button><label>BPM <input class="bpm" type="number" min="20" max="400" step=".1"></label></div><div class="controls"></div><div class="pads"></div>';
   $("decks").append(el);
   const find=s=>el.querySelector(s), gain=ctx.createGain(), side=ctx.createGain();
   const eq=["lowshelf","peaking","highshelf"].map((type,i)=>{const f=ctx.createBiquadFilter();f.type=type;f.frequency.value=[250,1100,3500][i];return f;});
@@ -52,34 +52,66 @@ function createDeck(index){
   echo.connect(wet);wet.connect(gain);
   const meter=ctx.createAnalyser();meter.fftSize=256;side.connect(meter);
   const d={el,meter,side,track:null,node:null,offset:0,rate:1,bpm:120,loop:null};
+  let level=1, pfl=false;
+  const command=(op,a,b=0)=>nativeAudio.command(op,index,a,b);
+  const headphones=find("[data-pfl]");
+  const webEffects=[];
+  let browserConnected=true;
+  d.enableNative=()=>{
+    if(browserConnected){side.disconnect(masterGain);browserConnected=false;}
+    webEffects.forEach(input=>input.disabled=true);
+    headphones.disabled=nativeAudio.phones<0;
+    if(headphones.disabled)pfl=false;
+    headphones.setAttribute("aria-pressed",String(pfl));
+    headphones.classList.toggle("on",pfl);
+    command("mix",level,Number(pfl));
+  };
+  d.enableWeb=()=>{
+    if(!browserConnected){side.connect(masterGain);browserConnected=true;}
+    webEffects.forEach(input=>input.disabled=false);
+    headphones.disabled=true;pfl=false;headphones.classList.remove("on");
+    headphones.setAttribute("aria-pressed","false");
+  };
+  headphones.onclick=()=>{
+    pfl=!pfl;headphones.classList.toggle("on",pfl);
+    headphones.setAttribute("aria-pressed",String(pfl));command("mix",level,Number(pfl));
+  };
+  d.nativeState=(frame,playing,notify)=>{
+    const ended=d.node&&!playing;
+    d.offset=frame/(d.track?.buffer.sampleRate||1);d.node=playing||null;
+    find("[data-play]").textContent=playing?"Pause":"Play";
+    if(ended&&notify)document.dispatchEvent(new CustomEvent("deckended",{detail:d}));
+  };
   function updateEcho(){echo.delayTime.setTargetAtTime(60/(d.bpm*d.rate),ctx.currentTime,.02);}
   function pos(){
+    if(nativeAudio.enabled)return d.offset;
     let p=d.offset+(d.node?(ctx.currentTime-d.started)*d.rate:0);
     if(d.loop && p>=d.loop.end)p=d.loop.start+(p-d.loop.start)%(d.loop.end-d.loop.start);
     return Math.min(p,d.track?.buffer.duration||0);
   }
-  function stop(){d.offset=pos();if(d.node){d.node.onended=null;d.node.stop();d.node.disconnect();d.node=null;}find("[data-play]").textContent="Play";}
+  function stop(){if(nativeAudio.enabled){if(d.node)command("transport",0,d.rate);d.node=null;find("[data-play]").textContent="Play";return;}d.offset=pos();if(d.node){d.node.onended=null;d.node.stop();d.node.disconnect();d.node=null;}find("[data-play]").textContent="Play";}
   function play(logHistory=true){
     if(!d.track)return;ctx.resume();if(d.offset>=d.track.buffer.duration)d.offset=0;
     if(logHistory)document.dispatchEvent(new CustomEvent("trackplay",{detail:d.track}));
+    if(nativeAudio.enabled){if(!nativeAudio.online)return status("Reopen Audio output.");command("transport",1,d.rate);d.node=true;find("[data-play]").textContent="Pause";return;}
     const node=ctx.createBufferSource();node.buffer=d.track.buffer;node.playbackRate.value=d.rate;node.connect(eq[0]);
     if(d.loop){node.loop=true;node.loopStart=d.loop.start;node.loopEnd=d.loop.end;}
     d.node=node;d.started=ctx.currentTime;node.onended=()=>{if(d.node===node){node.disconnect();d.node=null;d.offset=0;find("[data-play]").textContent="Play";document.dispatchEvent(new CustomEvent("deckended",{detail:d}));}};
     node.start(0,d.offset);find("[data-play]").textContent="Pause";
   }
-  function seek(p){const running=!!d.node;stop();d.offset=p;if(running)play(false);}
-  function loopOff(){d.loop=null;find("[data-loop]").classList.remove("on");}
+  function seek(p){if(nativeAudio.enabled){if(d.track)command("seek",Math.max(0,Math.min(d.track.buffer.length-1,p*d.track.buffer.sampleRate)));return;}const running=!!d.node;stop();d.offset=p;if(running)play(false);}
+  function loopOff(){if(nativeAudio.enabled&&d.loop)command("loop",0,0);d.loop=null;find("[data-loop]").classList.remove("on");}
   function pads(){[...find(".pads").children].forEach((b,i)=>b.classList.toggle("on",d.track?.cues[i]!=null));}
-  d.load=t=>{stop();loopOff();d.track=t;d.offset=0;d.rate=1;d.bpm=t.bpm||120;updateEcho();find(".bpm").value=d.bpm;find("h3").textContent=t.name;pads();};
+  d.load=t=>{stop();loopOff();d.track=t;if(nativeAudio.enabled)nativeAudio.load(index,t.buffer);d.offset=0;d.rate=1;d.bpm=t.bpm||120;updateEcho();find(".bpm").value=d.bpm;find("h3").textContent=t.name;pads();};
   d.play=play;d.seek=seek;d.stop=stop;d.pos=pos;d.pads=pads;
   find("[data-play]").onclick=()=>d.node?stop():play();
-  find("[data-start]").onclick=()=>{stop();loopOff();d.offset=0;};
-  find("[data-loop]").onclick=()=>{if(!d.track)return;const p=pos();if(d.loop)loopOff();else{const beat=60/d.bpm,start=Math.floor(p/beat)*beat,end=Math.min(start+Number(find("[data-beats]").value)*beat,d.track.buffer.duration);if(end<=start)return;d.loop={start,end};find("[data-loop]").classList.add("on");}seek(p);};
+  find("[data-start]").onclick=()=>{stop();loopOff();seek(0);d.offset=0;};
+  find("[data-loop]").onclick=()=>{if(!d.track)return;const p=pos();if(d.loop)loopOff();else{const beat=60/d.bpm,start=Math.floor(p/beat)*beat,end=Math.min(start+Number(find("[data-beats]").value)*beat,d.track.buffer.duration);if(end<=start)return;d.loop={start,end};if(nativeAudio.enabled)command("loop",Math.floor(start*d.track.buffer.sampleRate),Math.floor(end*d.track.buffer.sampleRate));find("[data-loop]").classList.add("on");}seek(p);};
   find(".bpm").onchange=e=>{const n=Number(e.target.value);if(n>=20&&n<=400){d.bpm=n;updateEcho();}else e.target.value=d.bpm;};
-  find("[data-sync]").onclick=()=>{const leader=decks.find(x=>x!==d&&x.node);if(!leader||!d.track)return status("Play a reference deck to sync tempo and beat phase.");const p=pos(),b=60/d.bpm;stop();loopOff();d.rate=leader.bpm*leader.rate/d.bpm;updateEcho();d.offset=Math.min(d.track.buffer.duration,Math.floor(p/b)*b+(leader.pos()*leader.bpm/60%1)*b);play();};
+  find("[data-sync]").onclick=()=>{const leader=decks.find(x=>x!==d&&x.node);if(!leader||!d.track)return status("Play a reference deck to sync tempo and beat phase.");const p=pos(),b=60/d.bpm;stop();loopOff();d.rate=leader.bpm*leader.rate/d.bpm;updateEcho();d.offset=Math.min(d.track.buffer.duration,Math.floor(p/b)*b+(leader.pos()*leader.bpm/60%1)*b);seek(d.offset);play();};
   const canvas=find("canvas");
   canvas.onpointerdown=e=>{if(d.track){const bounds=canvas.getBoundingClientRect();loopOff();seek((e.clientX-bounds.left)/bounds.width*d.track.buffer.duration);}};
-  ["Low","Mid","High","Level"].forEach((name,i)=>{const label=document.createElement("label");label.textContent=name;const r=document.createElement("input");r.type="range";r.min=i===3?0:-24;r.max=i===3?1:12;r.step=.01;r.value=i===3?1:0;r.oninput=()=> (i===3?gain.gain:eq[i].gain).setTargetAtTime(Number(r.value),ctx.currentTime,.01);label.append(r);find(".controls").append(label);});
+  ["Low","Mid","High","Level"].forEach((name,i)=>{const label=document.createElement("label");label.textContent=name;const r=document.createElement("input");r.type="range";r.min=i===3?0:-24;r.max=i===3?1:12;r.step=.01;r.value=i===3?1:0;r.oninput=()=>{if(i===3){level=Number(r.value);if(nativeAudio.enabled)command("mix",level,Number(pfl));}(i===3?gain.gain:eq[i].gain).setTargetAtTime(Number(r.value),ctx.currentTime,.01);};if(i!==3)webEffects.push(r);label.append(r);find(".controls").append(label);});
   const cutoff=document.createElement("input"), filterLabel=document.createElement("label");
   cutoff.type="range";cutoff.min=0;cutoff.max=100;cutoff.value=100;
   cutoff.oninput=()=>filter.frequency.setTargetAtTime(40*Math.pow(ctx.sampleRate/80,cutoff.value/100),ctx.currentTime,.012);
@@ -103,6 +135,8 @@ function createDeck(index){
     g.clearRect(0,0,960,150);if(d.loop){g.fillStyle="#244656";g.fillRect(d.loop.start/duration*960,0,(d.loop.end-d.loop.start)/duration*960,150);}
     g.fillStyle=deckColor(index);d.track?.peaks.forEach((v,i)=>{const h=Math.max(1,Math.min(70,v*95));g.fillRect(i*2,75-h,1.6,2*h);});
     g.fillStyle="#fff";g.fillRect(p/duration*958,0,3,150);find(".meta").textContent=Math.floor(p/60)+":"+String(Math.floor(p%60)).padStart(2,"0");};
+  webEffects.push(cutoff,echoMix);
+  if(nativeAudio.enabled)d.enableNative();
   return d;
 }
 function render(){
@@ -143,10 +177,10 @@ function layout(){
 $("deckPage").onchange=layout;
 $("layout").replaceChildren();
 for(let n=2;n<=99;n++)$("layout").add(new Option(n+" decks",n));
-function cross(){const a=(Number($("xf").value)+1)*Math.PI/4;decks.forEach((d,i)=>d.side.gain.setTargetAtTime(i%2?Math.sin(a):Math.cos(a),ctx.currentTime,.01));}
+function cross(){if(nativeAudio.enabled)nativeAudio.command("cross",0,(Number($("xf").value)+1)/2);const a=(Number($("xf").value)+1)*Math.PI/4;decks.forEach((d,i)=>d.side.gain.setTargetAtTime(i%2?Math.sin(a):Math.cos(a),ctx.currentTime,.01));}
 for(let i=0;i<4;i++)decks.push(createDeck(i));
 add(demo("Night Transit",124,55));add(demo("Signal Drift",128,65.406));decks[0].load(library[0]);decks[1].load(library[1]);layout();cross();
-$("layout").onchange=layout;$("xf").oninput=cross;$("master").oninput=e=>masterGain.gain.setTargetAtTime(Number(e.target.value),ctx.currentTime,.01);
+$("layout").onchange=layout;$("xf").oninput=cross;$("master").oninput=e=>{if(nativeAudio.enabled)nativeAudio.command("master",0,Number(e.target.value));masterGain.gain.setTargetAtTime(Number(e.target.value),ctx.currentTime,.01);};
 $("brand").onclick=()=>$("about").showModal();$("search").oninput=render;
 $("import").onclick=()=>$("files").click();$("files").onchange=async e=>{const failed=[];for(const f of e.target.files){try{add({name:f.name,buffer:await ctx.decodeAudioData(await f.arrayBuffer())});render();}catch{failed.push(f.name);}}status(failed.length?"Could not decode "+failed.join(", "):"Tracks imported. Set the original BPM on each deck before syncing.");e.target.value="";};
 let recorder;
