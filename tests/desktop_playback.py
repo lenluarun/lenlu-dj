@@ -7,6 +7,9 @@ from pathlib import Path
 import webview
 from test_playback import ManualDevice, RecordingFiles
 
+# Isolate the test origin from any installed copy already serving its UI.
+webview.settings["DEFAULT_HTTP_PORT"] = 0
+
 root = Path(__file__).resolve().parents[1]
 backend = ManualDevice()
 api = RecordingFiles(backend)
