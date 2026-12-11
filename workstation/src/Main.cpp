@@ -4,6 +4,7 @@
 #include "Engine.h"
 #include "Library.h"
 #include "Recorder.h"
+#include "Stage.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_opengl/juce_opengl.h>
 #include <vector>
@@ -252,6 +253,13 @@ public:
                      results[size_t(idx)].path.c_str())));
     };
     refreshLibrary();
+    show(stageButton);
+    stageButton.onClick = [this] {
+      if (!stage)
+        stage = std::make_unique<Stage>(peaks);
+      stage->setVisible(true);
+      stage->toFront(true);
+    };
     show(record);
     record.onClick = [this] {
       if (recorder.recording.load()) {
@@ -328,6 +336,7 @@ public:
     for (int i = 0; i < 4; ++i) {
       auto &v = voices[i];
       auto *src = v.source;
+      float peak = 0;
       if (!src)
         continue;
       src->cache.wanted.store(static_cast<int64_t>(v.frame));
@@ -348,6 +357,7 @@ public:
         l += (l2 - l) * fraction;
         r += (r2 - r) * fraction;
         channels[i].process(l, r, v.grid.bpm * v.pitch);
+        peak = std::max(peak, std::max(std::abs(l), std::abs(r)) * gain);
         const auto pos = n;
         for (int ch = 0; ch < std::min(2, numOutputs); ++ch)
           if (outputs[ch])
@@ -368,6 +378,7 @@ public:
           v.playing = false;
         }
       }
+      peaks[i].store(static_cast<int>(1000 * std::min(1.f, peak)));
       positions[i].store(static_cast<int>(10000 * v.frame / src->length));
     }
     for (int ch = 0; ch < numOutputs; ++ch) {
@@ -397,6 +408,7 @@ public:
     auto footer = area.removeFromBottom(38);
     device.setBounds(footer.removeFromRight(120));
     record.setBounds(footer.removeFromRight(130));
+    stageButton.setBounds(footer.removeFromRight(100));
     cross.setBounds(footer);
     const int h = area.getHeight() / 4;
     for (auto &r : rows) {
@@ -434,6 +446,9 @@ private:
     std::array<juce::Slider, 4> tone;
     std::unique_ptr<Waveform> wave;
   };
+  std::array<std::atomic<int>, 4> peaks{};
+  std::unique_ptr<Stage> stage;
+  juce::TextButton stageButton{"Stage"};
   Recorder recorder;
   juce::TextButton record{"Record mix"};
   juce::AudioDeviceManager deviceManager;
