@@ -1,20 +1,17 @@
 {
   "name": "lenlu-dj",
-  "version": "1.0.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
     "build": "node frontend/bundle.mjs && node --check server.js",
-    "lint": "node --check server.js && node --check ui/phase-core.js && node --check ui/settings-schema.js && node --check ui/native.js && node --check ui/dj.js && node --check ui/console.js && node --check ui/karaoke.js && node --check ui/manual.js && node --check ui/deckpro.js",
-    "bundle:laptop": "npm run build && node packaging/bundle-laptop.mjs"
+    "lint": "node --check server.js && node --check ui/phase-core.js && node --check ui/settings-schema.js && node --check ui/native.js && node --check ui/dj.js && node --check ui/console.js && node --check ui/karaoke.js && node --check ui/manual.js && node --check ui/deckpro.js && node --check ui/dialogs.js && node --check ui/resizable.js && node --check ui/workspaces.js && node --check desktop/main.cjs && node --check desktop/preload.cjs",
+    "bundle:laptop": "npm run build && node packaging/bundle-laptop.mjs",
+    "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
-    "esbuild": "^0.28.2",
-    "express": "^5.1.0",
-    "framer-motion": "^15.0.2",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "express": "^5.1.0"
   }
 }

@@ -278,7 +278,7 @@
       blocks: [
         {
           type: "p",
-          text: "Click QR in the toolbar to display a scannable QR code and copyable URL pointing to /remote on your server. Any phone, tablet, or browser tab on the network connects over live Server-Sent Events (/api/remote/events) to control Play/Pause, Cue, Sync, Hot Cues 1–4, Crossfader, Master Volume, Instant Mute/Fade, and Library Track Loading.",
+          text: "Open Remote in the toolbar to launch a separate controller. Use it to control Play/Pause, Cue, Sync, Hot Cues 1–4, Crossfader, Master Volume, Instant Mute/Fade, and Library Track Loading.",
         },
         {
           type: "table",

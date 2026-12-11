@@ -1,0 +1,15 @@
+@font-face {
+  font-family: Inter;
+  src: url("fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+:root {
+  --font-ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --type-small: 12px; --type-label: 14px; --type-body: 16px;
+  --type-heading: 20px; --type-title: 24px;
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+button, input, select, textarea { font-family: inherit; }

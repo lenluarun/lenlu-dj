@@ -1,0 +1,7 @@
+Inter Variable is licensed under the SIL Open Font License. See ui/fonts/OFL.txt.
+Electron and Chromium license texts are distributed with the desktop runtime.
+The bundled yt-dlp standalone executable comes from the 2026.12.06 release.
+Its bundled dependencies include GPL-licensed components.
+Source, licenses and standalone build instructions:
+https://github.com/yt-dlp/yt-dlp/tree/2026.12.06
+https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06

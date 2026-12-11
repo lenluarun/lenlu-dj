@@ -1,9 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-
-const require = createRequire(import.meta.url);
-const core = require("../ui/phase-core.js");
+import "../ui/phase-core.js";
+const core = globalThis.PhaseCore;
 
 test("clampMasterVolume clamps values and handles invalid inputs", () => {
   assert.equal(core.clampMasterVolume(0.85), 0.85);

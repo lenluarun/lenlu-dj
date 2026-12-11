@@ -4,9 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <title>Phase · Remote</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/typography.css">
   <style>
     :root {
       --bg: #090a0b;
@@ -25,7 +24,7 @@
       min-height: 100dvh;
       background: var(--bg);
       color: var(--text);
-      font-family: "DM Sans", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      font-family: var(--font-ui);
       display: grid;
       grid-template-rows: auto auto auto 1fr;
       gap: 8px;

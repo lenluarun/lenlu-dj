@@ -12,7 +12,7 @@ const nativeAudio = {
       this.online=false;
       await window.pywebview.api.audio_close();
       decks.forEach(d=>d.nativeState(0,false,false));
-      status("Native playback interrupted. Reopen Audio output. "+error.message);
+      status("Audio device disconnected. Reopen Audio output.", true);
     }).finally(()=>{
       this.pending--;
       if(this.lanes.get(id)===task)this.lanes.delete(id);
@@ -65,9 +65,9 @@ window.addEventListener("pywebviewready",()=>{
   button.onclick=async()=>{
     try{
       devices=await api.audio_devices();
-      device.replaceChildren(...devices.map(d=>new Option(d.name,d.id)));
+      device.replaceChildren(...devices.map(d=>new Option("Audio output " + (devices.indexOf(d) + 1),d.id)));
       await pairs();dialog.showModal();
-    }catch(e){status(e.message);}
+    }catch(e){status("Audio output is unavailable.", true);}
   };
   $("applyAudio").onclick=async()=>{
     const apply=$("applyAudio");
@@ -84,7 +84,7 @@ window.addEventListener("pywebviewready",()=>{
       decks.forEach(d=>{d.enableNative();if(d.track)d.load(d.track);});
       cross();$("master").oninput({target:$("master")});
       dialog.close();status("Native deck playback enabled. Browser effects and recording apply only to Web Audio mode.");
-    }catch(e){$("routeInfo").textContent=e.message;}
+    }catch(e){status("Audio output could not be changed.", true);}
     finally{apply.disabled=false;}
   };
   $("webAudio").onclick=async()=>{
@@ -98,7 +98,7 @@ window.addEventListener("pywebviewready",()=>{
       decks.forEach(d=>{d.nativeState(0,false,false);d.enableWeb();});
       $("rec").disabled=false;
       dialog.close();status("Web Audio playback enabled.");
-    }catch(e){$("routeInfo").textContent=e.message;$("webAudio").disabled=false;}
+    }catch(e){status("Audio output could not be changed.", true);$("webAudio").disabled=false;}
   };
   let polling=false;
   setInterval(async()=>{
@@ -113,7 +113,7 @@ window.addEventListener("pywebviewready",()=>{
         if(!nativeAudio.lanes.has(id)&&revisions.get(id)===nativeAudio.revisions.get(id))
           decks[id].nativeState(frame,playing,true);
       }
-    }catch(e){nativeAudio.online=false;decks.forEach(d=>d.nativeState(0,false,false));status(e.message);}
+    }catch(e){nativeAudio.online=false;decks.forEach(d=>d.nativeState(0,false,false));status("Audio output is unavailable.", true);}
     finally{polling=false;}
   },40);
 });

@@ -67,9 +67,7 @@ let sortAsc = true;
 let lastSmartDeckToggle = 1;
 window.__phaseDragTrackIndex = -1;
 
-const status = (message) => {
-  if ($("notice")) $("notice").textContent = message;
-};
+const status = (message, immediate = false) => StudioDialogs.ask("Lenlu DJ", message, ["OK"], { immediate });
 
 const deckName = (i) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
 const deckColor = (i) => (i % 2 === 0 ? "#25e5fe" : "#fa9a39");
@@ -635,8 +633,9 @@ function createDeck(index) {
   };
 
   d.setEq = (bandIndex, db) => eq[bandIndex].gain.setTargetAtTime(db, ctx.currentTime, 0.012);
-  d.setTrimGain = (db) => trimGain.gain.setTargetAtTime(Math.pow(10, db / 20), ctx.currentTime, 0.012);
+  d.setTrimGain = db => { d.trimDb = db; trimGain.gain.setTargetAtTime(Math.pow(10, db / 20), ctx.currentTime, 0.012); };
   d.setFilter = (norm) => {
+    d.filterPosition = norm;
     const p = PhaseCore.computeFilterParams(norm);
     filterNode.type = p.type;
     if (p.type !== "allpass") {
@@ -982,6 +981,7 @@ function createDeck(index) {
     renderPads();
   };
 
+  d.refreshEffects = () => { updateFxRouting(); applyStemFilters(); renderPads(); };
   d.resetAllFxAndStems = () => {
     d.setFilter(0);
     d.knobResetters.filter?.(0);
@@ -1465,6 +1465,7 @@ function render() {
   updateSortHeaders();
   const q = ($("search")?.value || "").toLowerCase();
   let items = library
+    .filter((t) => !window.collectionFilter || window.collectionFilter(t))
     .filter((t) => !window.deckProFilter || window.deckProFilter(t))
     .filter(
       (t) =>
@@ -1605,6 +1606,7 @@ function cross() {
 }
 
 async function importAudioFiles(fileList) {
+  if (!await StudioDialogs.permit("files")) return;
   const failed = [];
   let firstAdded = null;
   let firstNewIdx = -1;
@@ -1621,6 +1623,7 @@ async function importAudioFiles(fileList) {
         artist,
         genre: "House",
         imported: true,
+        mediaId: await StudioMedia.remember(f),
         bpm,
         key: estimateKey(name),
         buffer,
@@ -1706,6 +1709,7 @@ $("micBtn").onclick = async () => {
   const on = $("micBtn").getAttribute("aria-pressed") !== "true";
   if (on) {
     try {
+      if (!await StudioDialogs.permit("mic")) return;
       await ctx.resume();
       micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micSource = ctx.createMediaStreamSource(micStream);
@@ -1717,7 +1721,8 @@ $("micBtn").onclick = async () => {
       $("micBtn").setAttribute("aria-pressed", "true");
       status("Mic Talkover active (music ducked).");
     } catch (err) {
-      status("Mic unavailable: " + err.message);
+      localStorage.setItem("studio.permission.mic", "deny");
+      status("Microphone input is unavailable.", true);
     }
   } else {
     micStream?.getTracks().forEach((tr) => tr.stop());

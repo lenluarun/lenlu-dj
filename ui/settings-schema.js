@@ -303,7 +303,6 @@
         b("searchInOnlineCatalogs", "searchInOnlineCatalogs", false),
         b("folderSearch", "folderSearch", true),
         t("folderSearchOptions", "folderSearchOptions", "Recursive"),
-        t("folderSearchAdditionalListFolders", "folderSearchAdditionalListFolders", ""),
         b("OnlineCatalogsWhenEmpty", "OnlineCatalogsWhenEmpty", false),
         t("OnlineCatalogs", "OnlineCatalogs", ""),
         s("onlineCatalogsContentPreference", "onlineCatalogsContentPreference", "Audio", ["Audio", "Video", "All"]),
@@ -402,10 +401,6 @@
         n("automixMaxLength", "automixMaxLength", 0, 0, 600, 15),
         b("automixDoubleClick", "automixDoubleClick", false),
         s("automixTempoMode", "automixTempoMode", "Fade", ["Fade", "Instant", "Off"]),
-        t("internetProxyURL", "internetProxyURL", ""),
-        t("internetProxyPort", "internetProxyPort", ""),
-        t("internetProxyUsername", "internetProxyUsername", ""),
-        t("internetProxyPassword", "internetProxyPassword", ""),
         b("stayLoggedIn", "stayLoggedIn", true),
         b("checkUpdates", "checkUpdates", true),
         b("earlyAccessUpdates", "earlyAccessUpdates", false),
@@ -423,10 +418,7 @@
         b("cloudDriveFullAccess", "cloudDriveFullAccess", false),
         b("cloudDriveSync", "cloudDriveSync", false),
         b("cloudDrivePauseSync", "cloudDrivePauseSync", false),
-        t("vdjRemoteDevices", "vdjRemoteDevices", "QR Browser Remote"),
-        t("vdjRemoteIPs", "vdjRemoteIPs", "0.0.0.0"),
         b("os2l", "os2l", false),
-        t("os2lDirectIp", "os2lDirectIp", ""),
         n("os2lBeatOffset", "os2lBeatOffset", 0, -100, 100, 5),
         n("oscPort", "oscPort", 9000, 1024, 65535, 1),
         n("oscPortBack", "oscPortBack", 9001, 1024, 65535, 1),
@@ -459,7 +451,7 @@
     saved = {};
   }
 
-  const values = { ...defaults, ...saved };
+  const values = Object.fromEntries(Object.entries(defaults).map(([key, fallback]) => [key, saved[key] ?? fallback]));
   const listeners = new Set();
 
   function save() {

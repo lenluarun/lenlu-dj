@@ -9,7 +9,8 @@ import ButtonMorphCard from "pack:MorphCard";
 import elements from "pack:elements";
 import { DJFader } from "pack:fader";
 
-const font = { fontFamily: '"Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, sans-serif' };
+const uiFont = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim();
+const font = { fontFamily: uiFont.split(",")[0].trim() };
 const fill = { width: "100%", height: "100%", minWidth: 0, minHeight: 0 };
 
 function mount(target, element) {
@@ -180,18 +181,18 @@ function makeTrackVisuals(title, artist, accent, kind, sub = "", photoImg = null
 
   g.textAlign = "center";
   g.fillStyle = "#ffffff";
-  g.font = '700 32px "Plus Jakarta Sans", "DM Sans", system-ui, sans-serif';
+  g.font = `700 32px ${uiFont}`;
   const lines = wrapLines(g, title || "TRACK", 680, 1);
   g.fillText(lines[0] || "TRACK", 404, 684);
 
   g.fillStyle = "rgba(242,242,242,0.84)";
-  g.font = '500 24px "DM Sans", system-ui, sans-serif';
+  g.font = `500 24px ${uiFont}`;
   const artistLines = wrapLines(g, artist || "LENLU DJ", 680, 1);
   g.fillText(artistLines[0] || "LENLU DJ", 404, 724);
 
   if (sub) {
     g.fillStyle = rimColor;
-    g.font = '600 20px "JetBrains Mono", monospace';
+    g.font = `600 20px ${uiFont}`;
     g.fillText(sub.slice(0, 32), 404, 764);
   }
 
@@ -262,6 +263,7 @@ function PhaseChips({ items, onChange }) {
 function PhaseCarousel({ covers, targetCard, onCardChange, onDragToDeck }) {
   return (
     <Carousel
+      font={font}
       images={covers}
       targetCard={targetCard}
       style={fill}
@@ -301,6 +303,7 @@ function tracksToCovers(tracks) {
   });
 }
 
+let filtersRoot;
 let navRoot = null;
 let galleryRoot = null;
 let galleryHandler = null;
@@ -317,7 +320,10 @@ window.DeckPro = {
     return navRoot;
   },
   filters(items, onChange) {
-    return mount("trackFilters", <PhaseChips items={items} onChange={onChange} />);
+    const element = <PhaseChips key={items.find(i => i.picked)?.label} items={items} onChange={onChange} />;
+    if (filtersRoot) filtersRoot.render(element);
+    else filtersRoot = mount("trackFilters", element);
+    return filtersRoot;
   },
   ensureTrackArtwork(track, idx, onReady) {
     if (!track) return;

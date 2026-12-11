@@ -287,10 +287,10 @@ impl StereoReverb {
             as usize)
             .min(self.pre_buf_l.len().saturating_sub(1));
         let read_idx = (self.pre_idx + self.pre_buf_l.len() - pre_samples) % self.pre_buf_l.len();
-        let delayed_l = self.pre_buf_l[read_idx];
-        let delayed_r = self.pre_buf_r[read_idx];
         self.pre_buf_l[self.pre_idx] = dry_l;
         self.pre_buf_r[self.pre_idx] = dry_r;
+        let delayed_l = self.pre_buf_l[read_idx];
+        let delayed_r = self.pre_buf_r[read_idx];
         self.pre_idx = (self.pre_idx + 1) % self.pre_buf_l.len();
 
         let mono_in = (delayed_l + delayed_r) * 0.015;

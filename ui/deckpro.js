@@ -62,7 +62,7 @@ document.querySelectorAll("[data-manual-jump]").forEach((btn) => {
 
 /* ── 2. Quantize Checkboxes (pharmacist-sabot scoped inside Shadow DOM) ── */
 const QUANTIZE_CSS = `
-.glitch-checkbox-wrapper{padding:0;background:none;gap:0;--text-color:#f2f2f2;--font-family:"DM Sans","Plus Jakarta Sans",system-ui,sans-serif;}
+.glitch-checkbox-wrapper{padding:0;background:none;gap:0;--text-color:#f2f2f2;--font-family:var(--font-ui);}
 .glitch-checkbox-container{gap:6px;padding:0;cursor:pointer;}
 .checkbox-box{width:15px;height:15px;border-radius:4px;border:1.5px solid var(--primary-color);background:#0f1011;clip-path:none;}
 .glitch-checkbox-container input:checked+.checkbox-box{background:var(--primary-color);}
@@ -212,8 +212,7 @@ BANDS.forEach(({ label, bandIndex }) => {
 });
 
 /* ── 4. DJFader Vertical Channel Faders & Horizontal Crossfader ── */
-DeckPro.djFader($("faderA"), (v) => decks[0].setLevel(v));
-DeckPro.djFader($("faderB"), (v) => decks[1].setLevel(v));
+const channelFaders = ["faderA", "faderB"].map((id, i) => DeckPro.djFader($(id), v => decks[i].setLevel(v)));
 window.phaseCrossFader = DeckPro.djFader($("crossfader"), crossfade);
 crossfade(window.phaseCrossFader.value);
 
@@ -316,11 +315,7 @@ function prettyKey(k) {
 }
 
 function renderKeymapEditor(warnMsg = "") {
-  const warn = $("keymapWarn");
-  if (warn) {
-    warn.hidden = !warnMsg;
-    warn.textContent = warnMsg;
-  }
+  if (warnMsg) status(warnMsg);
   const grid = $("keymapEditorGrid");
   grid.replaceChildren();
   KEY_ACTIONS.forEach((act) => {
@@ -375,6 +370,7 @@ window.addEventListener("keyup", (e) => {
 }, true);
 
 window.addEventListener("keydown", (e) => {
+  if (document.querySelector("dialog[open]:not(#keymapDialog)") || e.ctrlKey || e.metaKey || e.target.closest?.(".split-handle")) return;
   const k = e.key.toLowerCase();
 
   // If currently rebinding a shortcut inside Keymap Modal:
@@ -405,7 +401,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
-  if (isEditableTarget(e.target)) return;
+  if (document.querySelector("dialog[open]") || isEditableTarget(e.target)) return;
   const matched = KEY_ACTIONS.find((a) => customKeymap[a.id] === k);
   if (matched) {
     e.preventDefault();
@@ -426,44 +422,27 @@ $("coverCarousel").addEventListener(
   { passive: false }
 );
 
-DeckPro.filters(
-  [
-    { label: "All", picked: true },
-    { label: "House", picked: false },
-    { label: "Techno", picked: false },
-    { label: "YT", picked: false },
-    { label: "Local", picked: false },
-  ],
-  (genre) => {
-    window.deckProFilter = (t) => {
-      if (!genre || genre === "All") return true;
-      if (genre === "Local") return !!t.imported;
-      if (genre === "YT") return !!t.youtubeId;
-      return t.genre === genre;
-    };
-    render();
-  }
-);
+let selectedGenre = "All";
+function setGenre(genre) {
+  selectedGenre = genre;
+  window.deckProFilter = t => genre === "All" || (genre === "Local" ? t.imported : genre === "YT" ? t.youtubeId : t.genre === genre);
+  DeckPro.filters(["All","House","Techno","YT","Local"].map(label => ({label, picked: label === genre})), setGenre);
+  render();
+}
+setGenre("All");
 
 /* ── 6. Network Remote QR Modal ── */
 let qrBuilt = false;
-$("remoteOpen").onclick = () => {
-  const remoteUrl = `${window.location.origin}/remote`;
-  $("remoteUrlInput").value = remoteUrl;
-  $("openRemoteLink").href = remoteUrl;
+$("remoteOpen").onclick = async () => {
+  if (!await StudioDialogs.permit("remote")) return;
+  $("qrHost").hidden = !!window.studioDesktop;
   $("remoteDialog").showModal();
-  if (!qrBuilt) {
+  if (!qrBuilt && !window.studioDesktop) {
     qrBuilt = true;
-    DeckPro.qr("qrHost", remoteUrl);
+    DeckPro.qr("qrHost", location.origin + "/remote");
   }
 };
-$("copyRemoteUrl").onclick = () => {
-  navigator.clipboard?.writeText($("remoteUrlInput").value).catch(() => {});
-  $("copyRemoteUrl").textContent = "Copied";
-  setTimeout(() => {
-    $("copyRemoteUrl").textContent = "Copy";
-  }, 1500);
-};
+$("openRemoteLink").onclick = () => window.studioDesktop ? window.studioDesktop.remote() : window.open("/remote", "_blank", "noopener");
 
 /* ── 7. 8-Pad Live Sampler Modal + Embedded FX Studio Sampler ── */
 const SAMPLER_BANKS = {
@@ -806,8 +785,8 @@ window.PhaseYouTubeBridge = {
       decks[deckIdx].unload?.();
     }
     window.PhaseYouTubeBridge.clearDeckSlotUi(deckIdx);
-    const statusEl = $("ytStatusText");
-    if (statusEl) statusEl.textContent = `Cleared Deck ${deckName(deckIdx)}`;
+
+    status(`Cleared Deck ${deckName(deckIdx)}`);
   },
 };
 
@@ -821,7 +800,7 @@ function renderYtSavedList() {
     const safeTitle = PhaseCore.escapeHtml(item.title);
     const safeArtist = PhaseCore.escapeHtml(item.artist || "YouTube Audio");
     row.innerHTML = `
-      <img src="/api/youtube/thumb?id=${encodeURIComponent(item.id)}" alt="" onerror="this.src='/icon.png'">
+      <img src="${localStorage.getItem("studio.permission.network") === "allow" ? "https://i.ytimg.com/vi/" + encodeURIComponent(item.id) + "/hqdefault.jpg" : "/icon.png"}" alt="" onerror="this.src='/icon.png'">
       <div style="min-width:0">
         <strong>${safeTitle}</strong>
         <small>${safeArtist} · Ad-Free Stream/Embed</small>
@@ -844,13 +823,13 @@ function renderYtSavedList() {
 }
 
 async function resolveAndLoadYouTube(urlOrId, targetVal) {
-  const statusEl = $("ytStatusText");
-  if (statusEl) statusEl.textContent = "Resolving ad-free link…";
+  if (!await StudioDialogs.permit("network")) return;
+
   try {
     const res = await fetch(`/api/youtube/resolve?url=${encodeURIComponent(urlOrId)}`);
     const data = await res.json();
     if (!res.ok || data.error) {
-      if (statusEl) statusEl.textContent = data.error || "Invalid link";
+      status(data.error || "Invalid link");
       return;
     }
 
@@ -894,12 +873,12 @@ async function resolveAndLoadYouTube(urlOrId, targetVal) {
       const idx = Number(targetVal);
       track._autoPlayOnLoad = true;
       decks[idx].load(track);
-      if (statusEl) statusEl.textContent = `Loaded on Deck ${deckName(idx)} (Ad-Free)`;
+      status(`Loaded on Deck ${deckName(idx)} (Ad-Free)`);
     } else {
-      if (statusEl) statusEl.textContent = "Added to Library & Song Slider";
+      status("Added to Library & Song Slider");
     }
   } catch (err) {
-    if (statusEl) statusEl.textContent = "Failed: " + err.message;
+    status("Failed: " + err.message);
   }
 }
 
@@ -931,7 +910,7 @@ function renderYtSearchResults() {
     const safeArtist = PhaseCore.escapeHtml(item.artist || "YouTube");
     const safeDur = PhaseCore.escapeHtml(item.duration || "");
     row.innerHTML = `
-      <img src="/api/youtube/thumb?id=${encodeURIComponent(item.id)}" alt="" onerror="this.src='/icon.png'">
+      <img src="${localStorage.getItem("studio.permission.network") === "allow" ? "https://i.ytimg.com/vi/" + encodeURIComponent(item.id) + "/hqdefault.jpg" : "/icon.png"}" alt="" onerror="this.src='/icon.png'">
       <div style="min-width:0">
         <strong>${safeTitle}</strong>
         <small>${safeArtist}${safeDur ? " · " + safeDur : ""}</small>
@@ -948,34 +927,35 @@ function renderYtSearchResults() {
       ytSavedItems = [{ id: item.id, title: item.title, artist: item.artist }, ...ytSavedItems.filter((x) => x.id !== item.id)];
       saveYtList();
       renderYtSavedList();
-      if ($("ytStatusText")) $("ytStatusText").textContent = `Saved "${item.title}" to Queue`;
+      status(`Saved "${item.title}" to Queue`);
     };
     host.append(row);
   });
 }
 
 async function searchYouTubeSongs(rawQuery) {
+  if (!await StudioDialogs.permit("network")) return;
   const q = String(rawQuery || "").trim();
-  const statusEl = $("ytStatusText");
+
   if (!q) {
-    if (statusEl) statusEl.textContent = "Enter a song name or artist to search.";
+    status("Enter a song name or artist to search.");
     $("ytSearchInput")?.focus();
     return;
   }
   setYtPanelMode("search");
-  if (statusEl) statusEl.textContent = `Searching "${q}"…`;
+
   try {
     const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
     const data = await res.json();
     if (!res.ok || data.error) {
-      if (statusEl) statusEl.textContent = data.error || "Search unavailable";
+      status(data.error || "Search unavailable");
       return;
     }
     ytSearchItems = Array.isArray(data.results) ? data.results : [];
     renderYtSearchResults();
-    if (statusEl) statusEl.textContent = `${ytSearchItems.length} result${ytSearchItems.length === 1 ? "" : "s"} found`;
+    status(`${ytSearchItems.length} result${ytSearchItems.length === 1 ? "" : "s"} found`);
   } catch (err) {
-    if (statusEl) statusEl.textContent = "Search failed: " + err.message;
+    status("Search failed: " + err.message);
   }
 }
 
@@ -989,7 +969,7 @@ $("ytSearchInput")?.addEventListener("keydown", (e) => {
 $("ytLoadBtn").onclick = () => {
   const val = $("ytUrlInput").value.trim();
   if (!val) {
-    if ($("ytStatusText")) $("ytStatusText").textContent = "Paste a YouTube link or 11-character ID first.";
+    status("Paste a YouTube link or 11-character ID first.");
     $("ytUrlInput")?.focus();
     return;
   }
@@ -1498,7 +1478,7 @@ function resetSingleCardPref(id) {
   applyAllCardPrefs();
 }
 
-function applyAllCardPrefs() {
+function applyAllCardPrefs(refreshManager = true) {
   const perfSlots = {
     standard: ["deckA", "mixer", "deckB"],
     reverse: ["deckB", "mixer", "deckA"],
@@ -1506,20 +1486,20 @@ function applyAllCardPrefs() {
     "mixer-right": ["deckA", "deckB", "mixer"],
   }[layoutPrefs.order || "standard"] || ["deckA", "mixer", "deckB"];
 
-  const baseWeight = (id) => (id === "mixer" ? 392 : 640);
+  const baseWeight = id => getCardPref(id).hidden ? 0 : id === "mixer" ? 392 : 640;
   perfSlots.forEach((id, i) => {
     const scale = getCardPref(id).widthScale ?? 1;
     phaseRoot.style.setProperty(`--perf-col-${i + 1}`, `${Math.round(baseWeight(id) * scale)}fr`);
   });
 
-  const cScale = getCardPref("carousel").widthScale ?? 1;
-  const bScale = getCardPref("browser").widthScale ?? 1;
+  const cScale = getCardPref("carousel").hidden ? 0 : getCardPref("carousel").widthScale ?? 1;
+  const bScale = getCardPref("browser").hidden ? 0 : getCardPref("browser").widthScale ?? 1;
   phaseRoot.style.setProperty("--col-carousel", `${Math.round(610 * cScale)}fr`);
   phaseRoot.style.setProperty("--col-browser", `${Math.round(1062 * bScale)}fr`);
 
-  const ytDeckScale = Math.min(1.05, Math.max(getCardPref("ytDeckA").widthScale ?? 1, getCardPref("ytDeckB").widthScale ?? 1));
+  const ytDeckScale = ((getCardPref("ytDeckA").widthScale ?? 1) + (getCardPref("ytDeckB").widthScale ?? 1)) / 2;
   const ytQueueScale = getCardPref("ytQueue").widthScale ?? 1;
-  const ytPct = Math.max(20, Math.min(50, Math.round(40 * ytDeckScale)));
+  const ytPct = Math.max(20, Math.min(50, Math.round(40 * ytDeckScale / ytQueueScale)));
   phaseRoot.style.setProperty("--col-yt-decks", `${ytPct}%`);
   phaseRoot.style.setProperty("--col-yt-queue", `${(1.38 * ytQueueScale).toFixed(2)}fr`);
 
@@ -1551,7 +1531,7 @@ function applyAllCardPrefs() {
     const isRootRowCard = ["overview", "deckA", "mixer", "deckB", "carousel", "browser"].includes(id);
     if (!isRootRowCard) {
       if (pref.heightPx) {
-        el.style.minHeight = `${pref.heightPx}px`;
+        el.style.minHeight = `min(${pref.heightPx}px, 75vh)`;
         if (el.classList.contains("yt-deck-slot")) el.style.flex = `0 0 ${pref.heightPx}px`;
       } else {
         el.style.minHeight = "";
@@ -1565,7 +1545,13 @@ function applyAllCardPrefs() {
     }
   });
 
-  renderLayoutCardManager();
+  for (const el of document.querySelectorAll("[data-local-pane]")) {
+    const p = getCardPref(el.dataset.cardId);
+    const base = Number(el.dataset.localPane);
+    el.parentElement.style.setProperty("--sidebar-size", p.hidden ? "0px" : `min(${Math.round(base * (p.widthScale ?? 1))}px, 46%)`);
+    el.style.height = p.heightPx ? `min(${p.heightPx}px, 70vh)` : "";
+  }
+  if (refreshManager) renderLayoutCardManager();
 }
 
 function renderLayoutCardManager() {
@@ -1628,7 +1614,7 @@ function openCardPopover(cardId, anchorEl) {
 function attachCardHandles() {
   document.querySelectorAll("[data-card-id]").forEach((el) => {
     const id = el.dataset.cardId;
-    if (el.querySelector(":scope > .card-resize-handle")) return;
+    if (el.querySelector(":scope > .split-handle")) return;
 
     const cfg = document.createElement("button");
     cfg.type = "button";
@@ -1641,47 +1627,25 @@ function attachCardHandles() {
       openCardPopover(id, cfg);
     };
 
-    const grip = document.createElement("button");
-    grip.type = "button";
-    grip.className = "card-resize-handle";
-    grip.textContent = "⤡";
-    grip.title = `Drag to resize ${el.dataset.cardLabel || id} (double-click to reset)`;
-    grip.setAttribute("aria-label", `Resize ${el.dataset.cardLabel || id} card`);
-
-    grip.ondblclick = (e) => {
-      e.stopPropagation();
-      resetSingleCardPref(id);
-      status(`Reset ${el.dataset.cardLabel || id} size.`);
-    };
-
-    grip.onpointerdown = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      grip.setPointerCapture(e.pointerId);
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const rect = el.getBoundingClientRect();
-      const baseScale = getCardPref(id).widthScale ?? 1;
-      const baseH = getCardPref(id).heightPx || Math.max(120, Math.round(rect.height));
-
-      const onMove = (ev) => {
-        const dx = ev.clientX - startX;
-        const dy = ev.clientY - startY;
-        const nextScale = baseScale + dx / Math.max(220, rect.width);
-        const nextH = baseH + dy;
-        setCardPref(id, { widthScale: nextScale, heightPx: nextH });
-      };
-      const onUp = () => {
-        grip.removeEventListener("pointermove", onMove);
-        grip.removeEventListener("pointerup", onUp);
-        grip.removeEventListener("pointercancel", onUp);
-      };
-      grip.addEventListener("pointermove", onMove);
-      grip.addEventListener("pointerup", onUp);
-      grip.addEventListener("pointercancel", onUp);
-    };
-
-    el.append(cfg, grip);
+    el.append(cfg);
+    const sides = ["carousel", "browser", "sources", "manualNav", "settingsNav", "ytQueue", "history"];
+    const axes = id === "overview" ? ["y"] : ["x", "y"];
+    axes.forEach(axis => {
+      const key = axis === "x" ? "widthScale" : "heightPx";
+      new Resizable(el, axis, {
+        reverse: axis === "x" && ["deckB","browser","eqDeckB","fxSampler","ytQueue"].includes(id),
+        read: () => ({ ...getCardPref(id) }),
+        update: (pref, size, delta) => {
+          const value = axis === "x" ? (pref.widthScale ?? 1) * (1 + 2 * delta / Math.max(1, size))
+            : Math.min(innerHeight * 0.75, (pref.heightPx ?? size) + delta);
+          cardPrefs[id] = PhaseCore.clampCardDimensions({ ...pref, [key]: value });
+          applyAllCardPrefs(false);
+        },
+        commit: () => { saveCardPrefs(); renderLayoutCardManager(); },
+        reset: () => { delete getCardPref(id)[key]; saveCardPrefs(); applyAllCardPrefs(); },
+        collapse: sides.includes(id) ? () => setCardPref(id, { hidden: true }) : null
+      });
+    });
   });
 }
 
@@ -1773,6 +1737,16 @@ document.addEventListener("pointerdown", (e) => {
   }
 });
 
+// Keep handles outside containers whose contents are rebuilt by the view.
+for (const [id, card, label, width] of [["manualToc","manualNav","Manual chapters",260],["settingsTabs","settingsNav","Settings categories",230]]) {
+  const content = $(id);
+  if (!content) continue;
+  const frame = document.createElement("aside");
+  Object.assign(frame.dataset, { cardId: card, cardLabel: label, localPane: width });
+  content.before(frame); frame.append(content);
+}
+$("browserTree").dataset.localPane = "170";
+$("historyPanel").dataset.localPane = "400";
 attachCardHandles();
 applyLayoutPrefs();
 

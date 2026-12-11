@@ -1,5 +1,6 @@
 "use strict";
 const widgets = [];
+const waveFont = getComputedStyle(document.documentElement).getPropertyValue("--font-ui");
 const METER_SEGS = 14;
 
 function buildMeterCol(id) {
@@ -273,7 +274,7 @@ function update() {
       g.fillRect(cx, 0, 2, height);
       g.fillRect(cx, 0, 12, 12);
       g.fillStyle = "#090a0b";
-      g.font = "bold 9px sans-serif";
+      g.font = `bold 12px ${waveFont}`;
       g.fillText(String(idx + 1), cx + 3, 9);
     });
 

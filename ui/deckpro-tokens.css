@@ -16,9 +16,6 @@
   --meter-amber: #f59e0b;
   --meter-red: #ef4444;
   --ui-scale: 1;
-  --font-display: "Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, sans-serif;
-  --font-body: "DM Sans", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
 }
 
 .phase[data-skin="Obsidian Gold"] {

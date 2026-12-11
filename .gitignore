@@ -8,3 +8,6 @@ src-rust/target/
 build.log
 __pycache__/
 frontend/node_modules/
+node_modules/
+desktop/dist/
+desktop/runtime/

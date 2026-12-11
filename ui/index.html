@@ -8,11 +8,11 @@
   <meta property="og:title" content="Phase · Lenlu DJ">
   <meta property="og:description" content="Phase DJ dual-deck performance console with RGB beat-synced waveforms, Slip mode, Loop Roll, Multi-FX, Stems, Ad-Free YouTube Deck, Customizable Layout, Editable Shortcuts, Network QR Remote, and Settings.">
   <link rel="icon" href="/icon.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/typography.css">
   <link rel="stylesheet" href="deckpro-tokens.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="studio.css">
 </head>
 <body>
   <div class="phase" data-skin="Phase Dark" data-page="Decks" data-layout-order="standard">
@@ -27,6 +27,7 @@
           </span>
           <span class="phase-name">Phase</span>
         </button>
+        <button class="tool-btn file-menu" id="workspaceMenu" aria-haspopup="dialog">File</button>
         <time id="hdrClock" class="hdr-clock" aria-label="Software Runtime" title="Software Runtime (HH:MM:SS)">RUN 00:00:00</time>
       </div>
 
@@ -39,7 +40,7 @@
         <button id="karaokeOpen" class="tool-btn" type="button" title="Video Mixing & Karaoke Stage">Video</button>
         <button id="micBtn" class="tool-btn" type="button" aria-pressed="false" title="Toggle Microphone Talkover (auto-ducks decks)">Mic</button>
         <button id="automixBtn" class="tool-btn" type="button" aria-pressed="false" title="Toggle Smart Automix">Auto</button>
-        <button id="remoteOpen" class="tool-btn" type="button" title="Network Remote QR Code">QR</button>
+        <button id="remoteOpen" class="tool-btn" type="button" title="Open remote controller">Remote</button>
         <button id="keymapOpen" class="tool-btn" type="button" title="Customize Keyboard DJ Shortcuts (?)">Keys</button>
         <button id="settingsOpen" class="tool-btn" type="button" title="All Phase DJ Settings">Setup</button>
         <button id="audioOpen" class="tool-btn" type="button" hidden>Audio</button>
@@ -115,6 +116,9 @@
     </section>
 
     <section class="library" id="librarySection" aria-label="Track library">
+      <aside id="browserTree" data-card-id="sources" data-card-label="Browser tree" aria-label="Library collections">
+        <h3>Collections</h3><div id="collectionList"></div>
+      </aside>
       <div class="carousel-panel" id="coverCarousel" data-card-id="carousel" data-card-label="3D Cover Slider" aria-label="Swipe cover flow or drag covers up to load Deck A or B">
         <div id="coverCarouselStage"></div>
         <div class="carousel-deck-bar">
@@ -219,7 +223,7 @@
               <button type="button" id="ytTabSearch" class="yt-tab-btn" role="tab" aria-selected="false">Search Results</button>
               <button type="button" id="ytTabQueue" class="yt-tab-btn active" role="tab" aria-selected="true">Mix Queue</button>
             </div>
-            <span id="ytStatusText">Ready</span>
+
           </div>
           <div id="ytSearchResults" class="yt-saved-list" hidden></div>
           <div id="ytSavedList" class="yt-saved-list"></div>
@@ -493,7 +497,7 @@
             </div>
           </div>
           <label class="layout-toggle"><input type="checkbox" id="layShowCardHandles" checked><span>Show Drag Resize &amp; Customize Handles on Cards</span></label>
-          <p class="card-mgr-hint">Drag any card's bottom-right corner handle to resize, double-click handle to reset, or click ⚙ to customize width, height, padding, and accent border.</p>
+          <p class="card-mgr-hint">Drag a panel edge or focus it and press an arrow key to resize. Double-click an edge to reset its size. Use Show to reopen a collapsed panel.</p>
           <div class="workspace-reset-grid" aria-label="Workspace Reset Options">
             <button type="button" id="resetLayoutOnlyBtn" title="Restore default deck order, density, and skin">Reset Layout</button>
             <button type="button" id="resetKeymapOnlyBtn" title="Restore all default keyboard shortcuts">Reset Shortcuts</button>
@@ -572,7 +576,24 @@
   </div>
 
   <!-- Background status & native/modal helpers kept outside .phase -->
-  <div id="notice" role="status" class="sr-only" aria-live="polite">Ready</div>
+  <dialog id="studioPrompt" class="phase-dialog studio-prompt" aria-labelledby="promptTitle" aria-describedby="promptText">
+    <h2 id="promptTitle"></h2><p id="promptText"></p>
+    <input id="promptName" aria-label="Workspace name" maxlength="64" hidden>
+    <div id="promptActions" class="prompt-actions"></div>
+  </dialog>
+  <dialog id="workspaceDialog" class="phase-dialog workspace-menu" aria-labelledby="wsHeading">
+    <div class="dlg-head"><div><small>FILE</small><h2 id="wsHeading">Workspace</h2></div><button class="dlg-close" onclick="this.closest('dialog').close()">Close</button></div>
+    <div class="workspace-actions">
+      <button id="wsSave">Save Workspace <kbd>⌘ / Ctrl S</kbd></button><button id="wsSaveAs">Save Workspace As…</button>
+      <button id="wsNew">Create New Workspace</button><button id="wsOpen">Open Saved Workspace…</button>
+    </div>
+    <h3>Recent workspaces</h3><div id="wsRecent"></div>
+    <button id="wsPanels">Panels…</button>
+    <button id="wsHistory">Notification history</button>
+    <button id="wsClose">Close workspace</button>
+    <input id="wsPicker" type="file" accept=".djworkspace,application/json" hidden>
+  </dialog>
+  <dialog id="historyDialog" class="phase-dialog" aria-labelledby="historyHeading"><div class="dlg-head"><h2 id="historyHeading">Notification history</h2><button class="dlg-close" onclick="this.closest('dialog').close()">Close</button></div><div id="historyPanel" data-card-id="history" data-card-label="Notification history"><ol id="historyList"></ol></div></dialog>
   <input id="xf" type="range" min="-1" max="1" step=".01" value="0" hidden>
   <select id="layout" hidden><option value="2" selected>2</option></select>
   <select id="deckPage" hidden><option value="0" selected>0</option></select>
@@ -592,13 +613,9 @@
     <div class="remote-modal-body">
       <div id="qrHost" class="qr-box"></div>
       <div class="remote-info">
-        <label class="dlg-field">
-          <span>Remote URL</span>
-          <input id="remoteUrlInput" type="text" readonly>
-        </label>
+
         <div class="remote-actions">
-          <a id="openRemoteLink" href="/remote" target="_blank" rel="noopener noreferrer" class="primary-link-btn">Open Remote</a>
-          <button type="button" id="copyRemoteUrl" title="Copy remote URL">Copy</button>
+          <button id="openRemoteLink" class="primary-link-btn" type="button">Open controller</button>
         </div>
         <div class="remote-status-box">
           <strong>Bridge Status</strong>
@@ -623,7 +640,7 @@
         <button type="button" class="dlg-close" onclick="this.closest('dialog').close()">Close</button>
       </div>
     </div>
-    <div id="keymapWarn" class="keymap-warn" hidden></div>
+
     <div id="keymapEditorGrid" class="keymap-editor-grid"></div>
   </dialog>
 
@@ -784,11 +801,14 @@
   <script src="phase-core.js"></script>
   <script src="settings-schema.js"></script>
   <script src="deckpro-controls.js"></script>
+  <script src="dialogs.js"></script>
+  <script src="resizable.js"></script>
   <script src="native.js"></script>
   <script src="dj.js"></script>
   <script src="console.js"></script>
   <script src="karaoke.js"></script>
   <script src="manual.js"></script>
   <script src="deckpro.js"></script>
+  <script src="workspaces.js"></script>
 </body>
 </html>

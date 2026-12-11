@@ -3,6 +3,8 @@
 //! Zero external crate dependencies (pure Rust standard library) for ultra-fast smooth laptop execution.
 
 mod dsp;
+mod bridge;
+use serde_json::{json, Value};
 
 use std::collections::HashMap;
 use std::env;
@@ -17,7 +19,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 struct AppState {
     root_dir: PathBuf,
-    remote_state: Mutex<String>,
+    bridge: bridge::Bridge,
+    token: Option<String>,
     dsp_status: Mutex<&'static str>,
 }
 
@@ -64,6 +67,7 @@ fn mime_for_path(path: &Path) -> &'static str {
         Some("wav") => "audio/wav",
         Some("ogg") => "audio/ogg",
         Some("flac") => "audio/flac",
+        Some("woff2") => "font/woff2",
         Some("wasm") => "application/wasm",
         _ => "application/octet-stream",
     }
@@ -115,7 +119,7 @@ fn write_http_response(
     body: &[u8],
 ) {
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
         body.len()
     );
     let _ = stream.write_all(header.as_bytes());
@@ -123,82 +127,45 @@ fn write_http_response(
     let _ = stream.flush();
 }
 
-fn json_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 8);
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push(' '),
-            c => out.push(c),
+fn video_id(input: &str) -> Option<&str> {
+    let valid = |s: &str| s.len() == 11 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    let parts = input.trim();
+    if valid(parts) { return Some(parts) }
+    let url = parts.trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("www.").trim_start_matches("m.");
+    let (host, rest) = url.split_once('/')?;
+    let id = match host {
+        "youtu.be" => rest.split(['?', '#']).next()?,
+        "youtube.com" | "youtube-nocookie.com" => {
+            if let Some(query) = rest.strip_prefix("watch?") {
+                query.split(['&', '#']).find_map(|p| p.strip_prefix("v="))?
+            } else {
+                rest.strip_prefix("embed/").or_else(|| rest.strip_prefix("shorts/"))?.split(['?', '#']).next()?
+            }
         }
-    }
-    out
+        _ => return None
+    };
+    valid(id).then_some(id)
 }
 
-fn handle_yt_search(query: &str) -> String {
-    if query.trim().is_empty() {
-        return r#"{"ok":false,"error":"Missing query"}"#.to_string();
-    }
-    let arg = format!("ytsearch8:{}", query.trim());
-    let output = Command::new("yt-dlp")
-        .args(["--dump-json", "--flat-playlist", "--no-warnings", &arg])
-        .output();
-
+fn handle_yt_search(root: &Path, query: &str) -> Value {
+    if query.trim().is_empty() { return json!({"error":"Enter a song or artist."}); }
+    if let Some(id) = video_id(query) { return json!({"results":[{"id":id,"title":format!("YouTube ({id})"),"artist":"YouTube","duration":"LINK"}]}); }
+    let bundled = root.join(if cfg!(windows) {"yt-dlp.exe"} else {"yt-dlp"});
+    let exe = if bundled.is_file() { bundled } else { PathBuf::from("yt-dlp") };
+    let output = Command::new(exe).args(["--ignore-config", "--socket-timeout", "6", "--retries", "1",
+        "--dump-json", "--flat-playlist", "--no-warnings", "--", &format!("ytsearch8:{}", query.trim())]).output();
     if let Ok(out) = output {
         if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let mut items = Vec::new();
-            for line in text.lines() {
-                if let (Some(id), Some(title)) = (
-                    extract_json_str(line, "id"),
-                    extract_json_str(line, "title"),
-                ) {
-                    let uploader = extract_json_str(line, "uploader")
-                        .or_else(|| extract_json_str(line, "channel"))
-                        .unwrap_or_else(|| "YouTube".to_string());
-                    items.push(format!(
-                        r#"{{"id":"{}","title":"{}","author":"{}","thumb":"https://i.ytimg.com/vi/{}/hqdefault.jpg","url":"https://www.youtube.com/watch?v={}"}}"#,
-                        json_escape(&id),
-                        json_escape(&title),
-                        json_escape(&uploader),
-                        json_escape(&id),
-                        json_escape(&id)
-                    ));
-                }
-            }
-            return format!(r#"{{"ok":true,"results":[{}]}}"#, items.join(","));
+            let results: Vec<Value> = String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| {
+                let item: Value = serde_json::from_str(line).ok()?;
+                let id = video_id(item["id"].as_str()?)?;
+                Some(json!({"id":id, "title":item["title"],"artist":item.get("channel").or(item.get("uploader")),
+                            "duration":item.get("duration_string").and_then(Value::as_str).unwrap_or("VIDEO")}))
+            }).collect();
+            return json!({"results":results});
         }
     }
-    r#"{"ok":true,"results":[],"note":"Install yt-dlp for native offline search; embed fallback active"}"#.to_string()
-}
-
-fn extract_json_str(line: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{}\":", key);
-    let idx = line.find(&needle)?;
-    let rest = line[idx + needle.len()..].trim_start();
-    if !rest.starts_with('"') {
-        return None;
-    }
-    let chars = rest[1..].chars();
-    let mut val = String::new();
-    let mut esc = false;
-    for ch in chars {
-        if esc {
-            val.push(ch);
-            esc = false;
-        } else if ch == '\\' {
-            esc = true;
-        } else if ch == '"' {
-            return Some(val);
-        } else {
-            val.push(ch);
-        }
-    }
-    None
+    json!({"error":"YouTube search is unavailable. Try again or paste a video link."})
 }
 
 fn serve_file_safe(root: &Path, sub: &str, rel_path: &str, stream: &mut TcpStream) {
@@ -240,10 +207,14 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>) {
     let params = parse_query(query_str);
 
     let mut content_len = 0usize;
+    let mut authorized = state.token.is_none();
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
             break;
+        }
+        if let Some((key, val)) = line.split_once(':') {
+            if key.eq_ignore_ascii_case("X-Lenlu-Session") && state.token.as_deref() == Some(val.trim()) { authorized = true; }
         }
         let lower = line.to_ascii_lowercase();
         if let Some(v) = lower.strip_prefix("content-length:") {
@@ -251,6 +222,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>) {
         }
     }
 
+    if !authorized { write_http_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden"); return; }
     let mut body_bytes = vec![0u8; content_len];
     if content_len > 0 {
         let _ = reader.read_exact(&mut body_bytes);
@@ -270,20 +242,22 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>) {
         }
         ("GET", "/api/youtube/search") => {
             let q = params.get("q").map(|s| s.as_str()).unwrap_or("");
-            let json = handle_yt_search(q);
-            write_http_response(&mut stream, "200 OK", "application/json", json.as_bytes());
+            let data = handle_yt_search(&state.root_dir, q);
+            write_http_response(&mut stream, if data.get("error").is_some() {"502 Bad Gateway"} else {"200 OK"}, "application/json", data.to_string().as_bytes());
         }
-        ("GET", "/api/remote/state") => {
-            let st = state.remote_state.lock().unwrap().clone();
-            write_http_response(&mut stream, "200 OK", "application/json", st.as_bytes());
+        ("GET", "/api/youtube/resolve") => {
+            if let Some(id) = params.get("url").and_then(|s| video_id(s)) {
+                let data = json!({"id":id,"title":format!("YouTube ({id})"),"artist":"YouTube",
+                    "thumbnailUrl": format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"),
+                    "embedUrl":format!("https://www.youtube-nocookie.com/embed/{id}?enablejsapi=1&playsinline=1")});
+                write_http_response(&mut stream, "200 OK", "application/json", data.to_string().as_bytes());
+            } else { write_http_response(&mut stream, "400 Bad Request", "application/json", br#"{"error":"Enter a valid YouTube link or video ID."}"#); }
         }
-        ("POST", "/api/remote/state") => {
-            if let Ok(s) = String::from_utf8(body_bytes) {
-                if !s.trim().is_empty() {
-                    *state.remote_state.lock().unwrap() = s;
-                }
-            }
-            write_http_response(&mut stream, "200 OK", "application/json", br#"{"ok":true}"#);
+        ("GET", "/api/remote/events") => { let _ = state.bridge.subscribe(params.get("role").is_some_and(|r| r == "console"), &mut stream); }
+        ("GET", "/api/remote/state") => { write_http_response(&mut stream, "200 OK", "application/json", state.bridge.state().as_bytes()); }
+        ("POST", "/api/remote/state" | "/api/remote/command") => {
+            let ok = state.bridge.publish(raw_path.ends_with("command"), &body_bytes);
+            write_http_response(&mut stream, if ok {"200 OK"} else {"400 Bad Request"}, "application/json", json!({"ok":ok}).to_string().as_bytes());
         }
         ("GET", "/") | ("GET", "/index.html") => {
             serve_file_safe(&state.root_dir, "ui", "index.html", &mut stream);
@@ -292,7 +266,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>) {
             serve_file_safe(&state.root_dir, "ui", "remote.html", &mut stream);
         }
         ("GET", "/icon.png") => {
-            serve_file_safe(&state.root_dir, "public", "icon.png", &mut stream);
+            serve_file_safe(&state.root_dir, "ui", "icon.png", &mut stream);
         }
         ("GET", p) if p.starts_with("/assets/") => {
             serve_file_safe(&state.root_dir, "public", p, &mut stream);
@@ -355,18 +329,17 @@ fn main() {
 
     let root_dir = find_workspace_root(explicit_root);
     let mut listener_opt = None;
-    let mut bound_port = base_port;
+
     for p in base_port..=base_port.saturating_add(20) {
         if let Ok(l) = TcpListener::bind(("127.0.0.1", p)) {
             listener_opt = Some(l);
-            bound_port = p;
             break;
         }
     }
     let listener = listener_opt.expect("Unable to bind any local TCP port");
+    let bound_port = listener.local_addr().expect("Listening socket").port();
     let url = format!("http://127.0.0.1:{bound_port}");
     println!("Phase · Lenlu DJ (Rust Native Engine) by Arunesh · Lenlu Groups");
-    println!("Serving workspace: {}", root_dir.display());
     println!("Console ready at: {url}");
 
     if should_open {
@@ -379,7 +352,8 @@ fn main() {
 
     let state = Arc::new(AppState {
         root_dir,
-        remote_state: Mutex::new(String::from(r#"{"masterVolume":0.85,"crossfader":0.5}"#)),
+        bridge: bridge::Bridge::default(),
+        token: env::var("LENLU_DESKTOP_TOKEN").ok(),
         dsp_status: Mutex::new("verified"),
     });
 
