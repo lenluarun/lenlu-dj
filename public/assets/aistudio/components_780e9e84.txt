@@ -3532,26 +3532,8 @@ function drawLabel(
     ctx.restore()
 }
 
-/** Loads a Google family once; waits for the builder's own `gf-` link so fonts.load is not run too early. */
-function loadFamily(doc: Document, family: string | undefined): Promise<void> {
-    const fam = String(family ?? "").split(",")[0].trim().replace(/["']/g, "")
-    if (!fam || /^(system-ui|sans-serif|serif|monospace|cursive|fantasy|-apple-system)$/i.test(fam) || !doc.head)
-        return Promise.resolve()
-    const id = `gf-${fam.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
-    let link = doc.getElementById(id) as HTMLLinkElement | null
-    if (!link) {
-        link = doc.createElement("link")
-        link.id = id
-        link.rel = "stylesheet"
-        link.href = `https://fonts.googleapis.com/css?family=${encodeURIComponent(fam)}:100,200,300,400,500,600,700,800,900&display=swap`
-        doc.head.appendChild(link)
-    }
-    if (link.sheet) return Promise.resolve()
-    const l = link
-    return new Promise((done) => {
-        l.addEventListener("load", () => done(), { once: true })
-        l.addEventListener("error", () => done(), { once: true })
-    })
+function loadFamily(doc: Document): Promise<void> {
+    return doc.fonts.ready.then(() => {})
 }
 
 /** Solid bin: handle, lid and a tapered body with three slats cut out. */

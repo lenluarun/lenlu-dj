@@ -46,6 +46,12 @@ function switchWorkspacePage(label) {
   DeckPro.nav(WORKSPACE_PAGES, (_, nextLabel) => switchWorkspacePage(nextLabel), WORKSPACE_PAGES.indexOf(activeWorkspacePage));
 }
 
+DeckPro.toolbar();
+decks.forEach((d,i) => {
+  const host=document.createElement("div");
+  document.querySelector('[data-xy-deck="'+i+'"] .xy-surface').after(host);
+  DeckPro.effects(host,d);
+});
 DeckPro.nav(WORKSPACE_PAGES, (_, label) => switchWorkspacePage(label), 0);
 
 $("ytQuickOpen").onclick = () => {
@@ -353,7 +359,7 @@ function resetKeymapDefaults(noticeText = "Default keyboard shortcuts restored."
   editingActionId = null;
   KEY_ACTIONS.forEach((a) => (customKeymap[a.id] = a.def));
   saveCustomKeymap();
-  renderKeymapEditor(noticeText);
+  renderKeymapEditor();
   status(noticeText);
 }
 
@@ -1980,8 +1986,8 @@ function renderSettingsBody() {
     } else {
       ctrl = document.createElement("input");
       ctrl.type = "text";
-      ctrl.value = cur;
-      ctrl.onchange = () => window.PhaseSettings.set(item.key, ctrl.value);
+      ctrl.value = StudioDialogs.friendly(cur);
+      ctrl.onchange = () => { ctrl.value = StudioDialogs.friendly(ctrl.value); window.PhaseSettings.set(item.key, ctrl.value); };
     }
 
     row.append(info, ctrl);

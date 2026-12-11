@@ -7,6 +7,7 @@ const StudioDialogs = (() => {
   const input = document.getElementById("promptName");
   const history = [];
   const queue = [];
+  const currentPermission = new Map();
   let active;
   let live = () => false;
 
@@ -38,13 +39,19 @@ const StudioDialogs = (() => {
       };
       actions.append(button);
     }
+    active.parent = document.querySelector("dialog[open]");
+    active.parent?.close();
     box.showModal();
     if (!input.hidden) { input.focus(); input.select(); }
+  }
+  function dismiss(item) {
+    box.close();
+    if (item.parent?.isConnected && !item.parent.open) item.parent.showModal();
   }
   function finish(label) {
     const item = active;
     if (!item) return;
-    box.close(); active = null;
+    dismiss(item); active = null;
     item.resolve(!input.hidden && label !== item.cancel ? friendly(input.value.trim()) : label);
     queueMicrotask(pump);
   }
@@ -63,14 +70,14 @@ const StudioDialogs = (() => {
       history.length = Math.min(50, history.length);
     }
     if (item.immediate && active && !active.immediate && live()) {
-      box.close(); queue.unshift(active); active = null;
+      dismiss(active); queue.unshift(active); active = null;
     }
     queue.push(item); pump();
     return promise;
   }
   function refresh() {
     if (active && !active.immediate && live()) {
-      box.close(); queue.unshift(active); active = null;
+      dismiss(active); queue.unshift(active); active = null;
     }
     pump();
   }
@@ -80,7 +87,11 @@ const StudioDialogs = (() => {
     network: ["Online media", "Connect to YouTube to search for and play online tracks."],
     remote: ["Remote control", "Open a controller for the current mix."]
   };
-  async function permit(key) {
+  function permit(key) {
+    if (!currentPermission.has(key)) currentPermission.set(key, requestChoice(key).finally(() => currentPermission.delete(key)));
+    return currentPermission.get(key);
+  }
+  async function requestChoice(key) {
     const store = "studio.permission." + key;
     const choice = localStorage.getItem(store);
     if (choice) return choice === "allow";

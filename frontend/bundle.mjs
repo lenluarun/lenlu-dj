@@ -37,33 +37,6 @@ const outlineClean = attachedSections[1]
     "const row = rowAt(e.nativeEvent.offsetX, e.nativeEvent.offsetY)\n        if (row < 0 || !g.N) return\n        propsRef.current.onSelect?.(row)"
   );
 
-// Patch GooeyDeleteConfirm so demo=false works cleanly as a real interactive 2-step confirm button
-let gooeyCode = attachedSections[3]
-  .replace(
-    "advanced: props.advanced,\r\n    }",
-    "advanced: props.advanced,\n        demo: props.demo ?? true,\n        onConfirm: props.onConfirm,\n        onCancel: props.onCancel,\n    }"
-  )
-  .replace(
-    "advanced: props.advanced,\n    }",
-    "advanced: props.advanced,\n        demo: props.demo ?? true,\n        onConfirm: props.onConfirm,\n        onCancel: props.onCancel,\n    }"
-  )
-  .replace('mode: "demo",', 'mode: (props.demo ?? true) ? "demo" : "live",')
-  .replace("pa: 1,\r\n            pb: 1,", "pa: (props.demo ?? true) ? 1 : 0,\n            pb: (props.demo ?? true) ? 1 : 0,")
-  .replace("pa: 1,\n            pb: 1,", "pa: (props.demo ?? true) ? 1 : 0,\n            pb: (props.demo ?? true) ? 1 : 0,")
-  .replace(
-    "live: { open: true, u: 1, fa: 1, fb: 1 },",
-    "live: (props.demo ?? true) ? { open: true, u: 1, fa: 1, fb: 1 } : { open: false, u: 1, fa: 0, fb: 0 },"
-  )
-  .replace(
-    'if (!sim.live.open && hit === "A") startTween(true)\r\n            else if (sim.live.open) startTween(false)',
-    'if (!sim.live.open && hit === "A") startTween(true)\n            else if (sim.live.open) { if (hit === "A") propsRef.current.onConfirm?.(); else if (hit === "B") propsRef.current.onCancel?.(); startTween(false); }'
-  )
-  .replace(
-    'if (!sim.live.open && hit === "A") startTween(true)\n            else if (sim.live.open) startTween(false)',
-    'if (!sim.live.open && hit === "A") startTween(true)\n            else if (sim.live.open) { if (hit === "A") propsRef.current.onConfirm?.(); else if (hit === "B") propsRef.current.onCancel?.(); startTween(false); }'
-  )
-  .replace("sim.idle > adv.resumeMs &&", "(p.demo ?? true) && sim.idle > adv.resumeMs &&");
-
 // Patch MirrorFlipCarousel: support up to 32 tracks, card-change events, and vertical drag-to-deck handoff
 let carouselPatched = sections[2]
   .replace(
@@ -105,7 +78,6 @@ const modules = {
   QRCode: attachedSections[0],
   Outline: outlineClean,
   MorphCard: attachedSections[2],
-  GooeyDelete: gooeyCode,
 };
 
 await build({

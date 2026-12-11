@@ -12,12 +12,40 @@
   },
   "build": {
     "appId": "com.lenlugroups.lenludj",
-    "files": ["main.cjs", "preload.cjs"],
-    "extraResources": [{"from": "runtime", "to": "runtime"}],
-    "win": {"target": "nsis", "icon": "../ui/icon.ico", "signAndEditExecutable": false},
-    "nsis": {"oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true},
-    "mac": {"target": "pkg", "category": "public.app-category.music", "identity": null},
-    "linux": {"target": "deb", "category": "AudioVideo;Audio;Mixer", "icon": "../ui/icon.png", "executableName": "lenlu-dj-studio"},
-    "deb": {"packageCategory": "sound"}
+    "files": [
+      "main.cjs",
+      "preload.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "runtime",
+        "to": "runtime"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "../ui/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": "pkg",
+      "category": "public.app-category.music",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Use the microphone for live talkover when you choose Mic."
+      }
+    },
+    "linux": {
+      "target": "dir",
+      "category": "AudioVideo;Audio;Mixer",
+      "icon": "../ui/icon.png",
+      "executableName": "lenlu-dj-studio"
+    }
   }
 }

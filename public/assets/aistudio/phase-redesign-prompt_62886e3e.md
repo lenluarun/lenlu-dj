@@ -19,7 +19,7 @@ Design for a 1672 × 941 px desktop canvas. Fill the window edge to edge. These 
 
 **Library.** Adapt Mirror Flip Carousel to show one front-facing sleeve between two angled neighbors, with a short reflection below. Use Selenite Chips for All, House, and Techno and Charcoal Shuttle for Browse / Perform. Show Title, Artist, BPM, and Key in a compact track table. Align numeric values and highlight the selected row in graphite. Use current track data when available.
 
-**Finish.** Use near-black graphite panels, 1 px dividers, 4–6 px panel radii, white type, and short shadows around raised controls. The reference suggests panel #131415, header #18191A, Deck A #25E5FE, Deck B #FA9A39, and text #F2F2F2. Use the component’s #FF3B3B for fader indices and the record indicator. Keep green and amber on the level meters. Use Instrument Sans or a system sans-serif, with tabular numerals for BPM and time. Target 24 px track titles, 16 px control text, and 13 px metadata labels at reference size.
+**Finish.** Use near-black graphite panels, 1 px dividers, 4–6 px panel radii, white type, and short shadows around raised controls. The reference suggests panel #131415, header #18191A, Deck A #25E5FE, Deck B #FA9A39, and text #F2F2F2. Use the component’s #FF3B3B for fader indices and the record indicator. Keep green and amber on the level meters. Use the bundled Inter variable font, with tabular numerals for BPM and time. Target 24 px track titles, 16 px control text, and 13 px metadata labels at reference size.
 
 **Responsive behavior.** Scale the desktop columns proportionally. On narrow screens stack the decks and mixer, keep the waveform lanes together, and allow the track list to scroll. Preserve visible focus indicators, keyboard fader adjustment, deck letters, and text labels. Check the finished screen against the reference at 1672 × 941.
 
@@ -44,7 +44,7 @@ The selectors expect four direct children of .phase in this order: .toolbar, .wa
   min-height: 680px;
   background: #090a0b;
   color: var(--text);
-  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
 

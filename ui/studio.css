@@ -49,3 +49,16 @@
   .phase.is-browse .library { grid-template-columns: minmax(0,1fr); }
 }
 @media(prefers-reduced-motion:reduce) { button { transition: none !important; } }
+.phase #workspaceNav { width: 100%; height: auto; overflow-x: auto; justify-content: safe center; }
+.workspace-tabs { display: flex; align-items: stretch; gap: 2px; border-radius: 8px; background: #121618; padding: 3px; border: 1px solid var(--line); }
+.phase .workspace-tabs button { display: inline-flex; align-items: center; gap: 5px; padding: 7px 9px; background: transparent; border: 1px solid transparent; border-radius: 5px; color: var(--muted); font-size: var(--type-small); cursor: pointer; }
+.phase .workspace-tabs button[aria-current=page] { background: #283236; border-color: #485f65; color: #c8f9ff; }
+.phase .workspace-tabs button:hover { color: var(--text); background-color: #202729; }
+.phase .tool-btn { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:30px; }
+.tool-btn > span { display: inline-flex; }
+.effect-bank { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px 0; }
+.phase .effect-bank button { background: #202526; color: var(--muted); border: 1px solid var(--line); padding: 7px 10px; font-size: var(--type-label); border-radius: 5px; text-transform: capitalize; }
+.phase .effect-bank button[aria-pressed=true] { border-color: var(--a); color: var(--a); }
+.phase [data-xy-deck="1"] .effect-bank button[aria-pressed=true] { border-color: var(--b); color: var(--b); }
+@media (max-width: 1370px) and (min-width:901px) { .phase .tool-btn > span,.phase .workspace-tabs svg { display: none; } }
+@media (max-width: 900px) { .phase #workspaceNav { justify-content: start; } .workspace-tabs { flex-wrap:wrap; } .phase .toolbar-center { height:auto; } }

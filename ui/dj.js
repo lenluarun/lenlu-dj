@@ -187,6 +187,8 @@ function makeTimingBuffer(seconds = 240, bpm = 128) {
 }
 
 function add(track) {
+  track.name = StudioDialogs.friendly(track.name);
+  track.artist = StudioDialogs.friendly(track.artist);
   if (!track.buffer) track.buffer = makeTimingBuffer(track.seconds || 240, track.bpm || 128);
   track.peaks = peaks(track.buffer);
   track.cues = [0, null, null, null];

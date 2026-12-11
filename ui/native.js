@@ -71,7 +71,7 @@ window.addEventListener("pywebviewready",()=>{
   };
   $("applyAudio").onclick=async()=>{
     const apply=$("applyAudio");
-    if(+master.value===+phones.value||!rate.value){$("routeInfo").textContent="Select a supported rate and distinct channel pairs.";return;}
+    if(+master.value===+phones.value||!rate.value){status("Select a supported rate and distinct channel pairs.",true);return;}
     apply.disabled=true;
     try{
       decks.forEach(d=>{if(d.node)d.stop();});
@@ -113,7 +113,7 @@ window.addEventListener("pywebviewready",()=>{
         if(!nativeAudio.lanes.has(id)&&revisions.get(id)===nativeAudio.revisions.get(id))
           decks[id].nativeState(frame,playing,true);
       }
-    }catch(e){nativeAudio.online=false;decks.forEach(d=>d.nativeState(0,false,false));status("Audio output is unavailable.", true);}
+    }catch(e){nativeAudio.online=false;decks.forEach(d=>d.nativeState(0,false,false));status("Audio device disconnected. Reopen Audio output.", true);}
     finally{polling=false;}
   },40);
 });

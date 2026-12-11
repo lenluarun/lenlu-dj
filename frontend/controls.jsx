@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import Chips from "pack:Chips";
-import Shuttle from "pack:Shuttle";
+import { Disc3, SlidersHorizontal, LayoutPanelLeft, Library, BookOpen, TvMinimalPlay, AudioWaveform, FolderOpen, Mic, Radio, Drum, Keyboard, Settings2, Blend } from "lucide-react";
 import Carousel from "pack:Carousel";
 import QRCodeAssemble from "pack:QRCode";
 import ScrollProgressOutline from "pack:Outline";
@@ -206,29 +206,27 @@ function makeTrackVisuals(title, artist, accent, kind, sub = "", photoImg = null
   };
 }
 
-function PhaseShuttle({ labels, selectedIndex = 0, onChange }) {
-  return (
-    <Shuttle
-      items={labels}
-      selected={selectedIndex + 1}
-      font={{ ...font, fontWeight: 600 }}
-      style={fill}
-      scale={215}
-      radius={5}
-      cover="glass"
-      background="transparent"
-      textColor="#f2f2f2"
-      colors={{
-        track: "#101112",
-        edge: "#383a3b",
-        glass: "rgba(255, 255, 255, 0.16)",
-        solid: "#2c2f32",
-        muted: "#9a9ea0",
-        dots: "rgba(255, 255, 255, 0.08)",
-      }}
-      onChange={onChange}
-    />
-  );
+const pageIcons = { Decks: Disc3, Library, YouTube: TvMinimalPlay, EQ: SlidersHorizontal, FX: AudioWaveform, Layout: LayoutPanelLeft, Manual: BookOpen };
+function WorkspaceTabs({ labels, selectedIndex, onChange }) {
+  return <div className="workspace-tabs">{labels.map((label,i) => {
+    const Icon = pageIcons[label];
+    return <button type="button" key={label} aria-current={i === selectedIndex ? "page" : undefined}
+      onClick={() => onChange(i,label)}><Icon size={15} aria-hidden="true"/>{label}</button>;
+  })}</div>;
+}
+
+function EffectBank({deck}) {
+  const [effects,setEffects] = useState(() => [...deck.fxActive]);
+  React.useEffect(() => {
+    const sync = event => { if (!event || event.detail.index === deck.index) setEffects([...deck.fxActive]); };
+    document.addEventListener("fxupdated",sync);
+    sync();
+    return () => document.removeEventListener("fxupdated",sync);
+  },[deck]);
+  return <div className="effect-bank" role="group" aria-label={"Deck "+(deck.index ? "B":"A")+" effects"}>
+    {["echo","reverb","flanger","drive"].map(fx=><button type="button" key={fx} aria-pressed={effects.includes(fx)}
+      onClick={()=>deck.toggleFx(fx)}>{fx}</button>)}
+  </div>;
 }
 
 function PhaseChips({ items, onChange }) {
@@ -311,11 +309,19 @@ let dragToDeckHandler = null;
 let lastTargetCard = 0;
 
 window.DeckPro = {
+  effects(host, deck) { return mount(host,<EffectBank deck={deck}/>); },
+  toolbar() {
+    const icons = {workspaceMenu:FolderOpen,samplerOpen:Drum,karaokeOpen:TvMinimalPlay,micBtn:Mic,automixBtn:Blend,remoteOpen:Radio,keymapOpen:Keyboard,settingsOpen:Settings2};
+    for (const [id, Icon] of Object.entries(icons)) {
+      const host=document.createElement("span"); document.getElementById(id).prepend(host);
+      mount(host,<Icon aria-hidden="true" size={14} strokeWidth={1.8}/>);
+    }
+  },
   nav(labels, onChange, selectedIndex = 0) {
     if (!navRoot) {
-      navRoot = mount("workspaceNav", <PhaseShuttle labels={labels} selectedIndex={selectedIndex} onChange={onChange} />);
+      navRoot = mount("workspaceNav", <WorkspaceTabs labels={labels} selectedIndex={selectedIndex} onChange={onChange} />);
     } else {
-      navRoot.render(<PhaseShuttle labels={labels} selectedIndex={selectedIndex} onChange={onChange} />);
+      navRoot.render(<WorkspaceTabs labels={labels} selectedIndex={selectedIndex} onChange={onChange} />);
     }
     return navRoot;
   },

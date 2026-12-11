@@ -73,6 +73,14 @@ const StudioMedia = (() => {
       library:{ search:$("search").value, sort:sortKey, ascending:sortAsc, genre:selectedGenre, collection,
         selected:trackKey(selectedTrack), queue:ytSavedItems.map(({id,title,artist}) => ({id,title,artist})) }, page:activeWorkspacePage };
   }
+  document.fonts.ready.then(() => {
+    for (const [i,track] of library.entries()) {
+      track._sleeveUrl = null;
+      if (!track.photoSrc) track.coverUrl = null;
+      DeckPro.ensureTrackArtwork(track,i);
+    }
+    refreshCarousel(); render(); decks.forEach(d => { d.syncArtwork(); d.draw(true); });
+  });
   selectCollection(collection);
   const defaults = snapshot();
   Object.assign(defaults, { layout:{...DEFAULT_LAYOUT}, panels:{}, equalizers:defaultEqRevState(), windows:null });

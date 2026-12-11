@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as temp:
     elif platform.system() == "Darwin":
         subprocess.run(["sudo", "installer", "-pkg", installer, "-target", "/"], check=True)
         app = Path("/Applications/Lenlu DJ.app/Contents/MacOS/Lenlu DJ")
-        subprocess.run(["lipo", "-verify_arch", "arm64", "x86_64", app], check=True)
+        subprocess.run(["lipo", app, "-verify_arch", "arm64", "x86_64"], check=True)
     else:
         subprocess.run(["sudo", "sh", installer], check=True)
         app = Path("/usr/local/bin/lenlu-dj")
