@@ -1,7 +1,8 @@
 name: Native workstation
 on:
   push:
-    branches: [native-workstation]
+    branches: [main]
+    paths: ['workstation/**', '.github/workflows/native.yml']
   pull_request:
     paths: ['workstation/**', '.github/workflows/native.yml']
 permissions:

@@ -52,7 +52,7 @@ Each source caches eight pages of 4096 stereo frames. The callback interpolates 
 | 3 | Four decks, fixed A/B assignment, EQ, equal-power crossfader, master ceiling, cue pair and meters for Stage | Selectable curves, assign/thru, booth, split cue, physical route verification |
 | 4 | Worker onset/BPM estimate, downbeat, grid BPM edit, eight session cues, loop, quantization, tempo/phase sync | Rubber Band, persistent cues/loops, slip/censor/brake, key analysis, legacy deck paging |
 | 5 | SQLite history and search, worker decoding and thumbnail generation | Tags, ratings, smart crates, folders/USB watch, relinking, LUFS |
-| 6 | Channel EQ and tempo-synced wet echo | Pluggable chains, other effects, master inserts, sampler parity |
+| 6 | Channel EQ and tempo echo plus per-deck and master insert chains for flanger, phaser, crusher, gate, filter sweep, reverb and beat roll | Sampler parity, reorderable slots and effect presets |
 | 7 | MIDI learn with local mapping persistence, OSC input, selectable audio device and cue channels | HID, OSC output, hotplug, mapping import/export, extended routing |
 | 8 | Worker WAV/FLAC recorder | ONNX stem model and inference, AutoDJ, streaming |
 | 9 | Detached OpenGL-composited audio-reactive stage | GPU sharing, NDI, Spout/Syphon, lighting protocols |

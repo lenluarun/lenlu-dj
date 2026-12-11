@@ -1,6 +1,7 @@
 #include "Analyzer.h"
 #include "Channel.h"
 #include "Controllers.h"
+#include "Effects.h"
 #include "Engine.h"
 #include "Library.h"
 #include "Recorder.h"
@@ -96,7 +97,9 @@ enum class Op {
   bass,
   mid,
   high,
-  echo
+  echo,
+  insert,
+  wet
 };
 struct Change {
   Op op{};
@@ -236,6 +239,39 @@ public:
           safe->notice("OSC input unavailable");
       });
     };
+    show(fxTarget);
+    fxTarget.addItemList(
+        {"Deck 1 FX", "Deck 2 FX", "Deck 3 FX", "Deck 4 FX", "Master FX"}, 1);
+    fxTarget.setSelectedId(1);
+    auto refreshFx = [this] {
+      int i = fxTarget.getSelectedItemIndex();
+      if (i < 0)
+        return;
+      for (size_t k = 0; k < insertButtons.size(); ++k)
+        insertButtons[k].setToggleState(insertState[i][k],
+                                        juce::dontSendNotification);
+      wet.setValue(wetLevels[i], juce::dontSendNotification);
+    };
+    slider(wet, 0, 1, .5, [this](double v) {
+      int i = fxTarget.getSelectedItemIndex();
+      if (i >= 0 && submit({Op::wet, i, v}))
+        wetLevels[i] = v;
+    });
+    wet.setName("Insert mix");
+    fxTarget.onChange = refreshFx;
+    for (size_t k = 0; k < insertButtons.size(); ++k) {
+      auto &b = insertButtons[k];
+      show(b);
+      b.setButtonText(std::array<juce::String, 7>{"Flanger", "Phaser",
+                                                  "Crusher", "Gate", "Sweep",
+                                                  "Reverb", "Roll"}[k]);
+      b.onClick = [this, k, refreshFx] {
+        int i = fxTarget.getSelectedItemIndex();
+        if (i >= 0 && submit({Op::insert, i, double(k)}))
+          insertState[i][k] = !insertState[i][k];
+        refreshFx();
+      };
+    }
     show(search);
     show(matches);
     show(target);
@@ -322,6 +358,8 @@ public:
     const auto sr = sampleRate;
     for (auto &channel : channels)
       channel.prepare(sr);
+    for (auto &rack : racks)
+      rack.prepare(sr);
   }
   void audioDeviceStopped() override { recorder.finish(); }
   void audioDeviceIOCallbackWithContext(
@@ -357,6 +395,7 @@ public:
         l += (l2 - l) * fraction;
         r += (r2 - r) * fraction;
         channels[i].process(l, r, v.grid.bpm * v.pitch);
+        racks[i].process(l, r, v.grid.bpm * v.pitch);
         peak = std::max(peak, std::max(std::abs(l), std::abs(r)) * gain);
         const auto pos = n;
         for (int ch = 0; ch < std::min(2, numOutputs); ++ch)
@@ -381,6 +420,10 @@ public:
       peaks[i].store(static_cast<int>(1000 * std::min(1.f, peak)));
       positions[i].store(static_cast<int>(10000 * v.frame / src->length));
     }
+    if (numOutputs >= 2 && outputs[0] && outputs[1])
+      for (int n = 0; n < count; ++n)
+        racks[4].process(outputs[0][n], outputs[1][n],
+                         voices[0].grid.bpm * voices[0].pitch);
     for (int ch = 0; ch < numOutputs; ++ch) {
       auto *samples = outputs[ch];
       if (!samples)
@@ -400,6 +443,12 @@ public:
     action.setBounds(hw.removeFromLeft(100));
     learn.setBounds(hw.removeFromLeft(130));
     osc.setBounds(hw.removeFromRight(130));
+    auto fx = area.removeFromTop(28);
+    fxTarget.setBounds(fx.removeFromLeft(110));
+    wet.setBounds(fx.removeFromRight(110));
+    int fw = fx.getWidth() / 7;
+    for (auto &btn : insertButtons)
+      btn.setBounds(fx.removeFromLeft(fw).reduced(1));
     auto lib = area.removeFromTop(28);
     search.setBounds(lib.removeFromLeft(200));
     target.setBounds(lib.removeFromRight(100));
@@ -456,6 +505,12 @@ private:
   juce::AudioThumbnailCache thumbnailCache{12};
   juce::OpenGLContext gpu;
   std::array<Channel, 4> channels;
+  std::array<EffectRack, 5> racks;
+  juce::ComboBox fxTarget;
+  juce::Slider wet;
+  std::array<juce::TextButton, 7> insertButtons;
+  std::array<std::array<bool, 7>, 5> insertState{};
+  std::array<double, 5> wetLevels{{.5, .5, .5, .5, .5}};
   std::array<Row, 4> rows;
   std::array<Voice, 4> voices{};
   std::array<std::atomic<int>, 4> positions{};
@@ -491,6 +546,14 @@ private:
     s.onValueChange = [&s, callback] { callback(s.getValue()); };
   }
   void apply(Change c) noexcept {
+    if (c.op == Op::wet) {
+      racks[c.deck].setWet(float(c.value));
+      return;
+    }
+    if (c.op == Op::insert) {
+      racks[c.deck].toggle(size_t(c.value));
+      return;
+    }
     auto &v = voices[c.deck];
     if (c.op == Op::load) {
       v = Voice{};
