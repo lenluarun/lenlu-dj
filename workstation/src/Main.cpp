@@ -2,6 +2,8 @@
 #include <juce_opengl/juce_opengl.h>
 #include "Engine.h"
 #include "Channel.h"
+#include "Library.h"
+#include "Recorder.h"
 #include <vector>
 
 // Each source has a bounded stereo cache and a decoder thread that owns its reader.
@@ -57,7 +59,7 @@ struct Voice {
 };
 
 // The callback alone mutates voices. The message thread owns every source lifetime.
-class Console final : public juce::AudioAppComponent, private juce::Timer {
+class Console final : public juce::Component, private juce::AudioIODeviceCallback, private juce::Timer {
 public:
     Console() {
         formats.registerBasicFormats();
@@ -85,35 +87,56 @@ public:
             for(int k=0;k<8;++k){auto& pad=row.cues[k];pad.setButtonText(juce::String(k+1));show(pad);bind(pad,i,Op::cue,k);}
         }
         slider(cross,0,1,.5,[this](double v){submit({Op::cross,0,v});});cross.setName("Crossfader");
+        show(search);show(matches);show(target);show(recall);
+        search.setTextToShowWhenEmpty("Search track history",juce::Colours::grey);
+        for(int i=0;i<4;++i)target.addItem("Deck "+juce::String(i+1),i+1);
+        target.setSelectedId(1);
+        search.onTextChange=[this]{refreshLibrary();};
+        recall.onClick=[this]{auto idx=matches.getSelectedItemIndex();if(idx>=0 && idx<int(results.size()))loadFile(target.getSelectedId()-1,juce::File(juce::String::fromUTF8(results[size_t(idx)].path.c_str())));};
+        refreshLibrary();
+        show(record);record.onClick=[this]{
+            if(recorder.recording.load()){
+                recorder.finish();record.setButtonText("Record mix");
+                if(recorder.failed || recorder.lost.load()>0)juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Recording interrupted","Audio could not be written continuously.");
+                return;
+            }
+            chooser=std::make_unique<juce::FileChooser>("Record master mix",juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("Lenlu Mix.wav"),"*.wav;*.flac");
+            chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles|juce::FileBrowserComponent::warnAboutOverwriting,[this](const auto& fc){
+                auto f=fc.getResult();if(f==juce::File{})return;
+                auto* dev=deviceManager.getCurrentAudioDevice();
+                if(dev && recorder.start(f,dev->getCurrentSampleRate()))record.setButtonText("Stop recording");
+                else juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Recording unavailable","Check the audio output and recording destination.");
+            });
+        };
         show(device);device.onClick=[this]{
             juce::DialogWindow::LaunchOptions box;
             box.content.setOwned(new juce::AudioDeviceSelectorComponent(deviceManager,0,0,2,4,true,true,true,false));
             box.content->setSize(560,420);box.dialogTitle="Audio outputs";box.dialogBackgroundColour=juce::Colours::darkgrey;box.launchAsync();
         };
-        gpu.attachTo(*this);setSize(1100,820); setAudioChannels(0,2);startTimerHz(60);
+        gpu.attachTo(*this);setSize(1100,820); deviceManager.initialiseWithDefaultDevices(0,2);deviceManager.addAudioCallback(this);startTimerHz(60);
     }
-    ~Console() override {gpu.detach();stopTimer();shutdownAudio();workers.removeAllJobs(true,-1);}
-    void prepareToPlay(int,double sr) override {sampleRate=sr;for(auto& channel:channels)channel.prepare(sr);}
-    void releaseResources() override {}
-    void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
+    ~Console() override {gpu.detach();stopTimer();deviceManager.removeAudioCallback(this);deviceManager.closeAudioDevice();workers.removeAllJobs(true,-1);}
+    void audioDeviceAboutToStart(juce::AudioIODevice* dev) override {sampleRate=dev->getCurrentSampleRate();const auto sr=sampleRate;for(auto& channel:channels)channel.prepare(sr);}
+    void audioDeviceStopped() override {recorder.finish();}
+    void audioDeviceIOCallbackWithContext(const float* const*,int,float* const* outputs,int numOutputs,int count,const juce::AudioIODeviceCallbackContext&) override {
         Change c;while(commands.pop(c)) apply(c);
-        info.clearActiveBufferRegion();
+        for(int ch=0;ch<numOutputs;++ch)if(outputs[ch])std::fill_n(outputs[ch],count,0.f);
         for(int i=0;i<4;++i){
             auto& v=voices[i];auto* src=v.source;if(!src)continue;
             src->cache.wanted.store(static_cast<int64_t>(v.frame));
             const double angle=crossValue*1.5707963267948966;
             const auto gain=static_cast<float>(v.level*(i%2?std::sin(angle):std::cos(angle)));
-            for(int n=0;n<info.numSamples && v.playing;++n){
+            for(int n=0;n<count && v.playing;++n){
                 float l=0,r=0,l2=0,r2=0;auto at=static_cast<int64_t>(v.frame);
                 auto next=std::min(at+1,src->length-1);
                 if(v.end>v.begin && next>=v.end)next=static_cast<int64_t>(v.begin);
                 if(!src->cache.sample(at,l,r)||!src->cache.sample(next,l2,r2)){misses.fetch_add(1);continue;}
                 auto fraction=static_cast<float>(v.frame-at);l+=(l2-l)*fraction;r+=(r2-r)*fraction;
                 channels[i].process(l,r,v.grid.bpm*v.pitch);
-                const auto pos=info.startSample+n;
-                for(int ch=0;ch<std::min(2,info.buffer->getNumChannels());++ch)
-                    info.buffer->addSample(ch,pos,(ch==0?l:r)*gain);
-                if(v.pfl && info.buffer->getNumChannels()>=4){info.buffer->addSample(2,pos,l);info.buffer->addSample(3,pos,r);}
+                const auto pos=n;
+                for(int ch=0;ch<std::min(2,numOutputs);++ch)
+                    if(outputs[ch])outputs[ch][pos]+=(ch==0?l:r)*gain;
+                if(v.pfl && numOutputs>=4){if(outputs[2])outputs[2][pos]+=l;if(outputs[3])outputs[3][pos]+=r;}
                 v.frame+=v.direction*v.pitch*src->rate/sampleRate;
                 if(v.end>v.begin && (v.frame<v.begin || v.frame>=v.end)){
                     auto span=v.end-v.begin;v.frame=v.begin+std::fmod(std::fmod(v.frame-v.begin,span)+span,span);
@@ -121,13 +144,15 @@ public:
             }
             positions[i].store(static_cast<int>(10000*v.frame/src->length));
         }
-        for(int ch=0;ch<info.buffer->getNumChannels();++ch){
-            auto* samples=info.buffer->getWritePointer(ch,info.startSample);
-            for(int n=0;n<info.numSamples;++n)samples[n]=std::clamp(samples[n],-1.f,1.f);
+        for(int ch=0;ch<numOutputs;++ch){
+            auto* samples=outputs[ch];if(!samples)continue;
+            for(int n=0;n<count;++n)samples[n]=std::clamp(samples[n],-1.f,1.f);
         }
+        if(numOutputs>=2 && outputs[0] && outputs[1] && recorder.recording.load())
+            for(int n=0;n<count;++n)recorder.append(outputs[0][n],outputs[1][n]);
     }
     void resized() override {
-        auto area=getLocalBounds().reduced(8);auto footer=area.removeFromBottom(38);device.setBounds(footer.removeFromRight(120));cross.setBounds(footer);
+        auto area=getLocalBounds().reduced(8);auto lib=area.removeFromTop(28);search.setBounds(lib.removeFromLeft(200));target.setBounds(lib.removeFromRight(100));recall.setBounds(lib.removeFromRight(100));matches.setBounds(lib);auto footer=area.removeFromBottom(38);device.setBounds(footer.removeFromRight(120));record.setBounds(footer.removeFromRight(130));cross.setBounds(footer);
         const int h=area.getHeight()/4;
         for(auto& r:rows){auto strip=area.removeFromTop(h).reduced(3);r.title.setBounds(strip.removeFromTop(22));
             r.wave->setBounds(strip.removeFromTop(std::max(16,h/6)));
@@ -140,7 +165,7 @@ public:
     }
 private:
     struct Row { juce::Label title;juce::TextButton load{"Load"},play{"Play / pause"},back{"Reverse"},loop{"Loop 4"},sync{"Sync"},pfl{"Cue bus"},grid{"Downbeat"},quant{"Quantize"},jump{"Jump +4"};std::array<juce::TextButton,8> cues;juce::Slider seek,pitch,level,bpm;std::array<juce::Slider,4> tone;std::unique_ptr<Waveform> wave; };
-    juce::AudioFormatManager formats;juce::AudioThumbnailCache thumbnailCache{12};
+    Recorder recorder;juce::TextButton record{"Record mix"};juce::AudioDeviceManager deviceManager;juce::AudioFormatManager formats;juce::AudioThumbnailCache thumbnailCache{12};
     juce::OpenGLContext gpu;std::array<Channel,4> channels;
     std::array<Row,4> rows;
     std::array<Voice,4> voices{};
@@ -186,23 +211,51 @@ private:
             v.frame=std::clamp(v.grid.snap(v.frame)+(beats-std::round(beats))*v.grid.beat(),0.,last);v.end=0;break;}break;
         default:break;}
     }
+    juce::TextEditor search;juce::ComboBox matches,target;juce::TextButton recall{"Load selected"};
+    std::vector<Library::Track> results;
+    unsigned queryVersion=0;
+    static std::string dbPath(){
+        auto dir=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Lenlu Workstation");
+        if(dir.createDirectory().failed())throw std::runtime_error("Library unavailable");
+        return dir.getChildFile("media.sqlite").getFullPathName().toStdString();
+    }
+    void refreshLibrary(){
+        const auto version=++queryVersion;
+        juce::Component::SafePointer<Console> safe(this);
+        workers.addJob([safe,version,term=search.getText().toStdString()]{
+            try {
+                auto tracks=Library(dbPath()).search(term);
+                juce::MessageManager::callAsync([safe,version,tracks=std::move(tracks)]{
+                    if(!safe || safe->queryVersion!=version)return;
+                    safe->results=tracks;safe->matches.clear();
+                    int item=0;for(const auto& t:tracks)safe->matches.addItem(juce::String::fromUTF8(t.title.c_str()),++item);
+                    if(item)safe->matches.setSelectedId(1);
+                });
+            }catch(const std::exception&){juce::MessageManager::callAsync([safe]{if(safe)juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Library unavailable","The media catalogue could not be opened.");});}
+        });
+    }
     void open(int i){
         chooser=std::make_unique<juce::FileChooser>("Load a track");
         chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[this,i](const auto& fc){
-            auto file=fc.getResult();if(!file.existsAsFile())return;
+            auto file=fc.getResult();if(file.existsAsFile())loadFile(i,file);
+        });
+    }
+    void loadFile(int i,const juce::File& file){
             juce::Component::SafePointer<Console> safe(this);
             workers.addJob([this,file,i,safe]{
                 std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
                 auto src=reader && reader->lengthInSamples>0 ? std::make_shared<Source>(std::move(reader)):nullptr;
-                juce::MessageManager::callAsync([safe,i,src,file]{
+                bool saved=true;
+                try{if(src)Library(dbPath()).remember({file.getFileNameWithoutExtension().toStdString(),file.getFullPathName().toStdString()});}catch(const std::exception&){saved=false;}
+                juce::MessageManager::callAsync([safe,i,src,file,saved]{
                     if(!safe)return;
                     if(!src){juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Track unavailable","Select a supported audio file.");return;}
                     if(!safe->submit({Op::load,i,0,src.get()}))return;
                     if(safe->current[i])safe->retired.push_back(safe->current[i]);
+                    if(saved)safe->refreshLibrary();else juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Library unavailable","Track history could not be saved.");
                     safe->current[i]=src;safe->rows[i].wave->load(file);safe->rows[i].title.setText(file.getFileNameWithoutExtension(),juce::dontSendNotification);
                 });
             });
-        });
     }
     void timerCallback() override {
         // Acknowledging the latest load also acknowledges all older queued loads.
