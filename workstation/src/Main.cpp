@@ -1,284 +1,757 @@
-#include <juce_audio_utils/juce_audio_utils.h>
-#include <juce_opengl/juce_opengl.h>
-#include "Engine.h"
+#include "Analyzer.h"
 #include "Channel.h"
+#include "Controllers.h"
+#include "Engine.h"
 #include "Library.h"
 #include "Recorder.h"
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_opengl/juce_opengl.h>
 #include <vector>
 
-// Each source has a bounded stereo cache and a decoder thread that owns its reader.
+// Each source has a bounded stereo cache and a decoder thread that owns its
+// reader.
 class Source final : private juce::Thread {
 public:
-    explicit Source(std::unique_ptr<juce::AudioFormatReader> reader)
-        : Thread("Track read-ahead"), format(std::move(reader)), rate(format->sampleRate), length(format->lengthInSamples) { startThread(); }
-    ~Source() override { signalThreadShouldExit(); notify(); waitForThreadToExit(-1); }
-    StreamCache cache;
+  explicit Source(std::unique_ptr<juce::AudioFormatReader> reader)
+      : Thread("Track read-ahead"), format(std::move(reader)),
+        rate(format->sampleRate), length(format->lengthInSamples) {
+    startThread();
+  }
+  ~Source() override {
+    signalThreadShouldExit();
+    notify();
+    waitForThreadToExit(-1);
+  }
+  StreamCache cache;
+
 private:
-    std::unique_ptr<juce::AudioFormatReader> format;
+  std::unique_ptr<juce::AudioFormatReader> format;
+
 public:
-    const double rate;
-    const int64_t length;
+  const double rate;
+  const int64_t length;
+
 private:
-    void run() override {
-        while (!threadShouldExit()) {
-            cache.fill([this](int64_t start, StreamCache::Page& p) {
-                float* channels[]{p[0].data(),p[1].data()};
-                juce::AudioBuffer<float> buffer(channels,2,StreamCache::frames);
-                buffer.clear();
-                if(start<length) format->read(&buffer,0,StreamCache::frames,start,true,true);
-            });
-            wait(3);
-        }
+  void run() override {
+    while (!threadShouldExit()) {
+      cache.fill([this](int64_t start, StreamCache::Page &p) {
+        float *channels[]{p[0].data(), p[1].data()};
+        juce::AudioBuffer<float> buffer(channels, 2, StreamCache::frames);
+        buffer.clear();
+        if (start < length)
+          format->read(&buffer, 0, StreamCache::frames, start, true, true);
+      });
+      wait(3);
     }
+  }
 };
 
-// JUCE builds thumbnail data on its background thread. The OpenGL context composites the view.
+// JUCE builds thumbnail data on its background thread. The OpenGL context
+// composites the view.
 class Waveform final : public juce::Component {
 public:
-    Waveform(juce::AudioFormatManager& formats,juce::AudioThumbnailCache& cache):thumbnail(512,formats,cache){}
-    void load(const juce::File& file){thumbnail.setSource(new juce::FileInputSource(file));}
-    void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colour(0xff101a21));
-        g.setColour(juce::Colour(0xff59d9d3));
-        if(thumbnail.getTotalLength()>0)thumbnail.drawChannels(g,getLocalBounds(),0,thumbnail.getTotalLength(),1);
-        g.setColour(juce::Colours::white);g.drawVerticalLine(int(progress*getWidth()),0,float(getHeight()));
-    }
-    void mouseDown(const juce::MouseEvent& event) override {mouseDrag(event);}
-    void mouseDrag(const juce::MouseEvent& event) override {if(onSeek)onSeek(std::clamp(double(event.x)/std::max(1,getWidth()),0.,1.));}
-    double progress=0;std::function<void(double)> onSeek;
+  Waveform(juce::AudioFormatManager &formats, juce::AudioThumbnailCache &cache)
+      : thumbnail(512, formats, cache) {}
+  void load(const juce::File &file) {
+    thumbnail.setSource(new juce::FileInputSource(file));
+  }
+  void paint(juce::Graphics &g) override {
+    g.fillAll(juce::Colour(0xff101a21));
+    g.setColour(juce::Colour(0xff59d9d3));
+    if (thumbnail.getTotalLength() > 0)
+      thumbnail.drawChannels(g, getLocalBounds(), 0, thumbnail.getTotalLength(),
+                             1);
+    g.setColour(juce::Colours::white);
+    g.drawVerticalLine(int(progress * getWidth()), 0, float(getHeight()));
+  }
+  void mouseDown(const juce::MouseEvent &event) override { mouseDrag(event); }
+  void mouseDrag(const juce::MouseEvent &event) override {
+    if (onSeek)
+      onSeek(std::clamp(double(event.x) / std::max(1, getWidth()), 0., 1.));
+  }
+  double progress = 0;
+  std::function<void(double)> onSeek;
+
 private:
-    juce::AudioThumbnail thumbnail;
+  juce::AudioThumbnail thumbnail;
 };
 
-enum class Op { load, play, seek, pitch, level, reverse, cue, loop, bpm, downbeat, quantize, sync, jump, pfl, cross, bass, mid, high, echo };
-struct Change { Op op{}; int deck{}; double value{}; Source* source{}; };
+enum class Op {
+  load,
+  play,
+  seek,
+  pitch,
+  level,
+  reverse,
+  cue,
+  loop,
+  bpm,
+  downbeat,
+  quantize,
+  sync,
+  jump,
+  pfl,
+  cross,
+  bass,
+  mid,
+  high,
+  echo
+};
+struct Change {
+  Op op{};
+  int deck{};
+  double value{};
+  Source *source{};
+};
 struct Voice {
-    Source* source{}; double frame{},pitch{1},level{0.8},direction{1},begin{},end{};
-    BeatGrid grid; std::array<double,8> cues{{-1,-1,-1,-1,-1,-1,-1,-1}};
-    bool playing{},quantized{true},pfl{};
+  Source *source{};
+  double frame{}, pitch{1}, level{0.8}, direction{1}, begin{}, end{};
+  BeatGrid grid;
+  std::array<double, 8> cues{{-1, -1, -1, -1, -1, -1, -1, -1}};
+  bool playing{}, quantized{true}, pfl{};
 };
 
-// The callback alone mutates voices. The message thread owns every source lifetime.
-class Console final : public juce::Component, private juce::AudioIODeviceCallback, private juce::Timer {
+// The callback alone mutates voices. The message thread owns every source
+// lifetime.
+class Console final : public juce::Component,
+                      private juce::AudioIODeviceCallback,
+                      private juce::Timer {
 public:
-    Console() {
-        formats.registerBasicFormats();
-        for(int i=0;i<4;++i){
-            auto& row=rows[i];
-            row.wave=std::make_unique<Waveform>(formats,thumbnailCache);show(*row.wave);
-            row.wave->onSeek=[this,i](double v){submit({Op::seek,i,v});};
-            int band=0;
-            for(auto& control:row.tone){
-                const auto op=std::array<Op,4>{Op::bass,Op::mid,Op::high,Op::echo}[band];
-                control.setTextValueSuffix(std::array<juce::String,4>{" Low"," Mid"," High"," Echo"}[band]);
-                slider(control,0,band==3?1:2,band==3?0:1,[this,i,op](double v){submit({op,i,v});});++band;
-            }
-            row.title.setText("Deck "+juce::String(i+1),juce::dontSendNotification);
-            show(row.title);show(row.load);show(row.play);show(row.back);show(row.loop);show(row.sync);show(row.pfl);show(row.grid);show(row.quant);show(row.jump);show(row.bpm);
-            row.load.onClick=[this,i]{ open(i); };
-            bind(row.play,i,Op::play);bind(row.back,i,Op::reverse);bind(row.loop,i,Op::loop,4);
-            bind(row.sync,i,Op::sync);bind(row.pfl,i,Op::pfl);bind(row.grid,i,Op::downbeat);
-            bind(row.quant,i,Op::quantize);bind(row.jump,i,Op::jump,4);
-            slider(row.pitch,-50,50,0,[this,i](double v){submit({Op::pitch,i,1+v/100});});
-            slider(row.level,0,1,.8,[this,i](double v){submit({Op::level,i,v});});
-            slider(row.seek,0,1,0,[this,i](double v){submit({Op::seek,i,v});});
-            slider(row.bpm,40,260,120,[this,i](double v){submit({Op::bpm,i,v});});
-            row.pitch.setName("Pitch percent");row.level.setName("Channel level");row.seek.setName("Track position");row.bpm.setName("Grid BPM");
-            for(int k=0;k<8;++k){auto& pad=row.cues[k];pad.setButtonText(juce::String(k+1));show(pad);bind(pad,i,Op::cue,k);}
-        }
-        slider(cross,0,1,.5,[this](double v){submit({Op::cross,0,v});});cross.setName("Crossfader");
-        show(search);show(matches);show(target);show(recall);
-        search.setTextToShowWhenEmpty("Search track history",juce::Colours::grey);
-        for(int i=0;i<4;++i)target.addItem("Deck "+juce::String(i+1),i+1);
-        target.setSelectedId(1);
-        search.onTextChange=[this]{refreshLibrary();};
-        recall.onClick=[this]{auto idx=matches.getSelectedItemIndex();if(idx>=0 && idx<int(results.size()))loadFile(target.getSelectedId()-1,juce::File(juce::String::fromUTF8(results[size_t(idx)].path.c_str())));};
-        refreshLibrary();
-        show(record);record.onClick=[this]{
-            if(recorder.recording.load()){
-                recorder.finish();record.setButtonText("Record mix");
-                if(recorder.failed || recorder.lost.load()>0)juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Recording interrupted","Audio could not be written continuously.");
-                return;
-            }
-            chooser=std::make_unique<juce::FileChooser>("Record master mix",juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("Lenlu Mix.wav"),"*.wav;*.flac");
-            chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles|juce::FileBrowserComponent::warnAboutOverwriting,[this](const auto& fc){
-                auto f=fc.getResult();if(f==juce::File{})return;
-                auto* dev=deviceManager.getCurrentAudioDevice();
-                if(dev && recorder.start(f,dev->getCurrentSampleRate()))record.setButtonText("Stop recording");
-                else juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Recording unavailable","Check the audio output and recording destination.");
-            });
-        };
-        show(device);device.onClick=[this]{
-            juce::DialogWindow::LaunchOptions box;
-            box.content.setOwned(new juce::AudioDeviceSelectorComponent(deviceManager,0,0,2,4,true,true,true,false));
-            box.content->setSize(560,420);box.dialogTitle="Audio outputs";box.dialogBackgroundColour=juce::Colours::darkgrey;box.launchAsync();
-        };
-        gpu.attachTo(*this);setSize(1100,820); deviceManager.initialiseWithDefaultDevices(0,2);deviceManager.addAudioCallback(this);startTimerHz(60);
+  Console() {
+    formats.registerBasicFormats();
+    for (int i = 0; i < 4; ++i) {
+      auto &row = rows[i];
+      row.wave = std::make_unique<Waveform>(formats, thumbnailCache);
+      show(*row.wave);
+      row.wave->onSeek = [this, i](double v) { submit({Op::seek, i, v}); };
+      int band = 0;
+      for (auto &control : row.tone) {
+        const auto op =
+            std::array<Op, 4>{Op::bass, Op::mid, Op::high, Op::echo}[band];
+        control.setTextValueSuffix(std::array<juce::String, 4>{
+            " Low", " Mid", " High", " Echo"}[band]);
+        slider(control, 0, band == 3 ? 1 : 2, band == 3 ? 0 : 1,
+               [this, i, op](double v) { submit({op, i, v}); });
+        ++band;
+      }
+      row.title.setText("Deck " + juce::String(i + 1),
+                        juce::dontSendNotification);
+      show(row.title);
+      show(row.load);
+      show(row.play);
+      show(row.back);
+      show(row.loop);
+      show(row.sync);
+      show(row.pfl);
+      show(row.grid);
+      show(row.quant);
+      show(row.jump);
+      show(row.bpm);
+      row.load.onClick = [this, i] { open(i); };
+      bind(row.play, i, Op::play);
+      bind(row.back, i, Op::reverse);
+      bind(row.loop, i, Op::loop, 4);
+      bind(row.sync, i, Op::sync);
+      bind(row.pfl, i, Op::pfl);
+      bind(row.grid, i, Op::downbeat);
+      bind(row.quant, i, Op::quantize);
+      bind(row.jump, i, Op::jump, 4);
+      slider(row.pitch, -50, 50, 0,
+             [this, i](double v) { submit({Op::pitch, i, 1 + v / 100}); });
+      slider(row.level, 0, 1, .8,
+             [this, i](double v) { submit({Op::level, i, v}); });
+      slider(row.seek, 0, 1, 0,
+             [this, i](double v) { submit({Op::seek, i, v}); });
+      slider(row.bpm, 40, 260, 120,
+             [this, i](double v) { submit({Op::bpm, i, v}); });
+      row.pitch.setName("Pitch percent");
+      row.level.setName("Channel level");
+      row.seek.setName("Track position");
+      row.bpm.setName("Grid BPM");
+      for (int k = 0; k < 8; ++k) {
+        auto &pad = row.cues[k];
+        pad.setButtonText(juce::String(k + 1));
+        show(pad);
+        bind(pad, i, Op::cue, k);
+      }
     }
-    ~Console() override {gpu.detach();stopTimer();deviceManager.removeAudioCallback(this);deviceManager.closeAudioDevice();workers.removeAllJobs(true,-1);}
-    void audioDeviceAboutToStart(juce::AudioIODevice* dev) override {sampleRate=dev->getCurrentSampleRate();const auto sr=sampleRate;for(auto& channel:channels)channel.prepare(sr);}
-    void audioDeviceStopped() override {recorder.finish();}
-    void audioDeviceIOCallbackWithContext(const float* const*,int,float* const* outputs,int numOutputs,int count,const juce::AudioIODeviceCallbackContext&) override {
-        Change c;while(commands.pop(c)) apply(c);
-        for(int ch=0;ch<numOutputs;++ch)if(outputs[ch])std::fill_n(outputs[ch],count,0.f);
-        for(int i=0;i<4;++i){
-            auto& v=voices[i];auto* src=v.source;if(!src)continue;
-            src->cache.wanted.store(static_cast<int64_t>(v.frame));
-            const double angle=crossValue*1.5707963267948966;
-            const auto gain=static_cast<float>(v.level*(i%2?std::sin(angle):std::cos(angle)));
-            for(int n=0;n<count && v.playing;++n){
-                float l=0,r=0,l2=0,r2=0;auto at=static_cast<int64_t>(v.frame);
-                auto next=std::min(at+1,src->length-1);
-                if(v.end>v.begin && next>=v.end)next=static_cast<int64_t>(v.begin);
-                if(!src->cache.sample(at,l,r)||!src->cache.sample(next,l2,r2)){misses.fetch_add(1);continue;}
-                auto fraction=static_cast<float>(v.frame-at);l+=(l2-l)*fraction;r+=(r2-r)*fraction;
-                channels[i].process(l,r,v.grid.bpm*v.pitch);
-                const auto pos=n;
-                for(int ch=0;ch<std::min(2,numOutputs);++ch)
-                    if(outputs[ch])outputs[ch][pos]+=(ch==0?l:r)*gain;
-                if(v.pfl && numOutputs>=4){if(outputs[2])outputs[2][pos]+=l;if(outputs[3])outputs[3][pos]+=r;}
-                v.frame+=v.direction*v.pitch*src->rate/sampleRate;
-                if(v.end>v.begin && (v.frame<v.begin || v.frame>=v.end)){
-                    auto span=v.end-v.begin;v.frame=v.begin+std::fmod(std::fmod(v.frame-v.begin,span)+span,span);
-                }else if(v.frame<0 || v.frame>=src->length){v.frame=0;v.playing=false;}
-            }
-            positions[i].store(static_cast<int>(10000*v.frame/src->length));
+    slider(cross, 0, 1, .5, [this](double v) { submit({Op::cross, 0, v}); });
+    cross.setName("Crossfader");
+    show(midiDevices);
+    show(learn);
+    show(action);
+    show(osc);
+    action.addItemList({"Level", "Pitch", "Play"}, 1);
+    action.setSelectedId(1);
+    auto midi = juce::MidiInput::getAvailableDevices();
+    for (int i = 0; i < midi.size(); ++i)
+      midiDevices.addItem("MIDI input " + juce::String(i + 1), i + 1);
+    midiDevices.setTextWhenNothingSelected("Select MIDI input");
+    midiDevices.onChange = [this, midi] {
+      const auto i = midiDevices.getSelectedItemIndex();
+      if (i >= 0 && !controllers.select(midi[i].identifier))
+        notice("MIDI input unavailable");
+    };
+    learn.onClick = [this] {
+      controllers.learn(
+          {target.getSelectedId() - 1, action.getSelectedId() - 1});
+      learn.setButtonText("Move control");
+    };
+    controllers.onLearn = [this] {
+      learn.setButtonText("Learn MIDI");
+      saveMappings();
+    };
+    controllers.restore(juce::JSON::parse(mappingFile()));
+    controllers.onControl = [this](Controllers::Binding b, double value) {
+      if (b.action == 0)
+        rows[b.deck].level.setValue(value);
+      if (b.action == 1)
+        rows[b.deck].pitch.setValue(100 * value - 50);
+      if (b.action == 2 && value > 0)
+        submit({Op::play, b.deck});
+    };
+    osc.onClick = [this] {
+      if (oscEnabled) {
+        controllers.listen(false);
+        oscEnabled = false;
+        osc.setButtonText("Enable OSC");
+        return;
+      }
+      juce::Component::SafePointer<Console> safe(this);
+      auto options = juce::MessageBoxOptions{}
+                         .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                         .withTitle("OSC input")
+                         .withMessage("Allow compatible controllers on this "
+                                      "network to adjust the decks?")
+                         .withButton("Allow")
+                         .withButton("Not now");
+      juce::AlertWindow::showAsync(options, [safe](int result) {
+        if (!safe || result != 1)
+          return;
+        safe->oscEnabled = safe->controllers.listen(true);
+        if (safe->oscEnabled)
+          safe->osc.setButtonText("Disable OSC");
+        else
+          safe->notice("OSC input unavailable");
+      });
+    };
+    show(search);
+    show(matches);
+    show(target);
+    show(recall);
+    search.setTextToShowWhenEmpty("Search track history", juce::Colours::grey);
+    for (int i = 0; i < 4; ++i)
+      target.addItem("Deck " + juce::String(i + 1), i + 1);
+    target.setSelectedId(1);
+    search.onTextChange = [this] { refreshLibrary(); };
+    recall.onClick = [this] {
+      auto idx = matches.getSelectedItemIndex();
+      if (idx >= 0 && idx < int(results.size()))
+        loadFile(target.getSelectedId() - 1,
+                 juce::File(juce::String::fromUTF8(
+                     results[size_t(idx)].path.c_str())));
+    };
+    refreshLibrary();
+    show(record);
+    record.onClick = [this] {
+      if (recorder.recording.load()) {
+        recorder.finish();
+        record.setButtonText("Record mix");
+        if (recorder.failed || recorder.lost.load() > 0)
+          juce::AlertWindow::showMessageBoxAsync(
+              juce::MessageBoxIconType::WarningIcon, "Recording interrupted",
+              "Audio could not be written continuously.");
+        return;
+      }
+      chooser = std::make_unique<juce::FileChooser>(
+          "Record master mix",
+          juce::File::getSpecialLocation(juce::File::userMusicDirectory)
+              .getChildFile("Lenlu Mix.wav"),
+          "*.wav;*.flac");
+      chooser->launchAsync(
+          juce::FileBrowserComponent::saveMode |
+              juce::FileBrowserComponent::canSelectFiles |
+              juce::FileBrowserComponent::warnAboutOverwriting,
+          [this](const auto &fc) {
+            auto f = fc.getResult();
+            if (f == juce::File{})
+              return;
+            auto *dev = deviceManager.getCurrentAudioDevice();
+            if (dev && recorder.start(f, dev->getCurrentSampleRate()))
+              record.setButtonText("Stop recording");
+            else
+              juce::AlertWindow::showMessageBoxAsync(
+                  juce::MessageBoxIconType::WarningIcon,
+                  "Recording unavailable",
+                  "Check the audio output and recording destination.");
+          });
+    };
+    show(device);
+    device.onClick = [this] {
+      juce::DialogWindow::LaunchOptions box;
+      box.content.setOwned(new juce::AudioDeviceSelectorComponent(
+          deviceManager, 0, 0, 2, 4, true, true, true, false));
+      box.content->setSize(560, 420);
+      box.dialogTitle = "Audio outputs";
+      box.dialogBackgroundColour = juce::Colours::darkgrey;
+      box.launchAsync();
+    };
+    gpu.attachTo(*this);
+    setSize(1100, 820);
+    deviceManager.initialiseWithDefaultDevices(0, 2);
+    deviceManager.addAudioCallback(this);
+    startTimerHz(60);
+  }
+  ~Console() override {
+    gpu.detach();
+    stopTimer();
+    deviceManager.removeAudioCallback(this);
+    deviceManager.closeAudioDevice();
+    workers.removeAllJobs(true, -1);
+  }
+  void audioDeviceAboutToStart(juce::AudioIODevice *dev) override {
+    sampleRate = dev->getCurrentSampleRate();
+    const auto sr = sampleRate;
+    for (auto &channel : channels)
+      channel.prepare(sr);
+  }
+  void audioDeviceStopped() override { recorder.finish(); }
+  void audioDeviceIOCallbackWithContext(
+      const float *const *, int, float *const *outputs, int numOutputs,
+      int count, const juce::AudioIODeviceCallbackContext &) override {
+    Change c;
+    while (commands.pop(c))
+      apply(c);
+    for (int ch = 0; ch < numOutputs; ++ch)
+      if (outputs[ch])
+        std::fill_n(outputs[ch], count, 0.f);
+    for (int i = 0; i < 4; ++i) {
+      auto &v = voices[i];
+      auto *src = v.source;
+      if (!src)
+        continue;
+      src->cache.wanted.store(static_cast<int64_t>(v.frame));
+      const double angle = crossValue * 1.5707963267948966;
+      const auto gain = static_cast<float>(
+          v.level * (i % 2 ? std::sin(angle) : std::cos(angle)));
+      for (int n = 0; n < count && v.playing; ++n) {
+        float l = 0, r = 0, l2 = 0, r2 = 0;
+        auto at = static_cast<int64_t>(v.frame);
+        auto next = std::min(at + 1, src->length - 1);
+        if (v.end > v.begin && next >= v.end)
+          next = static_cast<int64_t>(v.begin);
+        if (!src->cache.sample(at, l, r) || !src->cache.sample(next, l2, r2)) {
+          misses.fetch_add(1);
+          continue;
         }
-        for(int ch=0;ch<numOutputs;++ch){
-            auto* samples=outputs[ch];if(!samples)continue;
-            for(int n=0;n<count;++n)samples[n]=std::clamp(samples[n],-1.f,1.f);
+        auto fraction = static_cast<float>(v.frame - at);
+        l += (l2 - l) * fraction;
+        r += (r2 - r) * fraction;
+        channels[i].process(l, r, v.grid.bpm * v.pitch);
+        const auto pos = n;
+        for (int ch = 0; ch < std::min(2, numOutputs); ++ch)
+          if (outputs[ch])
+            outputs[ch][pos] += (ch == 0 ? l : r) * gain;
+        if (v.pfl && numOutputs >= 4) {
+          if (outputs[2])
+            outputs[2][pos] += l;
+          if (outputs[3])
+            outputs[3][pos] += r;
         }
-        if(numOutputs>=2 && outputs[0] && outputs[1] && recorder.recording.load())
-            for(int n=0;n<count;++n)recorder.append(outputs[0][n],outputs[1][n]);
+        v.frame += v.direction * v.pitch * src->rate / sampleRate;
+        if (v.end > v.begin && (v.frame < v.begin || v.frame >= v.end)) {
+          auto span = v.end - v.begin;
+          v.frame = v.begin +
+                    std::fmod(std::fmod(v.frame - v.begin, span) + span, span);
+        } else if (v.frame < 0 || v.frame >= src->length) {
+          v.frame = 0;
+          v.playing = false;
+        }
+      }
+      positions[i].store(static_cast<int>(10000 * v.frame / src->length));
     }
-    void resized() override {
-        auto area=getLocalBounds().reduced(8);auto lib=area.removeFromTop(28);search.setBounds(lib.removeFromLeft(200));target.setBounds(lib.removeFromRight(100));recall.setBounds(lib.removeFromRight(100));matches.setBounds(lib);auto footer=area.removeFromBottom(38);device.setBounds(footer.removeFromRight(120));record.setBounds(footer.removeFromRight(130));cross.setBounds(footer);
-        const int h=area.getHeight()/4;
-        for(auto& r:rows){auto strip=area.removeFromTop(h).reduced(3);r.title.setBounds(strip.removeFromTop(22));
-            r.wave->setBounds(strip.removeFromTop(std::max(16,h/6)));
-            auto controls=strip.removeFromTop(28);
-            for(auto* btn:{&r.load,&r.play,&r.back,&r.loop,&r.sync,&r.pfl,&r.grid,&r.quant,&r.jump})btn->setBounds(controls.removeFromLeft(std::max(48,getWidth()/10)).reduced(1));
-            auto sliders=strip.removeFromTop(30);int width=sliders.getWidth()/4;
-            for(auto* s:{&r.seek,&r.pitch,&r.level,&r.bpm})s->setBounds(sliders.removeFromLeft(width));
-            auto tone=strip.removeFromTop(24);int tw=tone.getWidth()/4;for(auto& band:r.tone)band.setBounds(tone.removeFromLeft(tw));
-            auto pads=strip.removeFromTop(24);int w=pads.getWidth()/8;for(auto& pad:r.cues)pad.setBounds(pads.removeFromLeft(w).reduced(1));}
+    for (int ch = 0; ch < numOutputs; ++ch) {
+      auto *samples = outputs[ch];
+      if (!samples)
+        continue;
+      for (int n = 0; n < count; ++n)
+        samples[n] = std::clamp(samples[n], -1.f, 1.f);
     }
+    if (numOutputs >= 2 && outputs[0] && outputs[1] &&
+        recorder.recording.load())
+      for (int n = 0; n < count; ++n)
+        recorder.append(outputs[0][n], outputs[1][n]);
+  }
+  void resized() override {
+    auto area = getLocalBounds().reduced(8);
+    auto hw = area.removeFromTop(28);
+    midiDevices.setBounds(hw.removeFromLeft(150));
+    action.setBounds(hw.removeFromLeft(100));
+    learn.setBounds(hw.removeFromLeft(130));
+    osc.setBounds(hw.removeFromRight(130));
+    auto lib = area.removeFromTop(28);
+    search.setBounds(lib.removeFromLeft(200));
+    target.setBounds(lib.removeFromRight(100));
+    recall.setBounds(lib.removeFromRight(100));
+    matches.setBounds(lib);
+    auto footer = area.removeFromBottom(38);
+    device.setBounds(footer.removeFromRight(120));
+    record.setBounds(footer.removeFromRight(130));
+    cross.setBounds(footer);
+    const int h = area.getHeight() / 4;
+    for (auto &r : rows) {
+      auto strip = area.removeFromTop(h).reduced(3);
+      r.title.setBounds(strip.removeFromTop(22));
+      r.wave->setBounds(strip.removeFromTop(std::max(16, h / 6)));
+      auto controls = strip.removeFromTop(28);
+      for (auto *btn : {&r.load, &r.play, &r.back, &r.loop, &r.sync, &r.pfl,
+                        &r.grid, &r.quant, &r.jump})
+        btn->setBounds(
+            controls.removeFromLeft(std::max(48, getWidth() / 10)).reduced(1));
+      auto sliders = strip.removeFromTop(30);
+      int width = sliders.getWidth() / 4;
+      for (auto *s : {&r.seek, &r.pitch, &r.level, &r.bpm})
+        s->setBounds(sliders.removeFromLeft(width));
+      auto tone = strip.removeFromTop(24);
+      int tw = tone.getWidth() / 4;
+      for (auto &band : r.tone)
+        band.setBounds(tone.removeFromLeft(tw));
+      auto pads = strip.removeFromTop(24);
+      int w = pads.getWidth() / 8;
+      for (auto &pad : r.cues)
+        pad.setBounds(pads.removeFromLeft(w).reduced(1));
+    }
+  }
+
 private:
-    struct Row { juce::Label title;juce::TextButton load{"Load"},play{"Play / pause"},back{"Reverse"},loop{"Loop 4"},sync{"Sync"},pfl{"Cue bus"},grid{"Downbeat"},quant{"Quantize"},jump{"Jump +4"};std::array<juce::TextButton,8> cues;juce::Slider seek,pitch,level,bpm;std::array<juce::Slider,4> tone;std::unique_ptr<Waveform> wave; };
-    Recorder recorder;juce::TextButton record{"Record mix"};juce::AudioDeviceManager deviceManager;juce::AudioFormatManager formats;juce::AudioThumbnailCache thumbnailCache{12};
-    juce::OpenGLContext gpu;std::array<Channel,4> channels;
-    std::array<Row,4> rows;
-    std::array<Voice,4> voices{};
-    std::array<std::atomic<int>,4> positions{};
-    std::array<std::atomic<Source*>,4> active{};
-    std::array<std::shared_ptr<Source>,4> current{};
-    std::vector<std::shared_ptr<Source>> retired;
-    Mailbox<Change,256> commands;
-    juce::ThreadPool workers{1};
-    juce::Slider cross;juce::TextButton device{"Audio outputs"};std::unique_ptr<juce::FileChooser> chooser;
-    std::atomic<unsigned> misses{0};double sampleRate{48000},crossValue{.5};
-    void show(juce::Component& c){addAndMakeVisible(c);}
-    bool submit(Change c){if(commands.push(c))return true;juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Control busy","Try the control again.");return false;}
-    void bind(juce::TextButton& b,int i,Op op,double value=0){b.onClick=[this,i,op,value]{submit({op,i,value});};}
-    template<class F> void slider(juce::Slider& s,double lo,double hi,double initial,F callback){
-        show(s);s.setRange(lo,hi);s.setValue(initial);s.setTextBoxStyle(juce::Slider::TextBoxRight,false,54,22);
-        s.onValueChange=[&s,callback]{callback(s.getValue());};
+  struct Row {
+    juce::Label title;
+    juce::TextButton load{"Load"}, play{"Play / pause"}, back{"Reverse"},
+        loop{"Loop 4"}, sync{"Sync"}, pfl{"Cue bus"}, grid{"Downbeat"},
+        quant{"Quantize"}, jump{"Jump +4"};
+    std::array<juce::TextButton, 8> cues;
+    juce::Slider seek, pitch, level, bpm;
+    std::array<juce::Slider, 4> tone;
+    std::unique_ptr<Waveform> wave;
+  };
+  Recorder recorder;
+  juce::TextButton record{"Record mix"};
+  juce::AudioDeviceManager deviceManager;
+  juce::AudioFormatManager formats;
+  juce::AudioThumbnailCache thumbnailCache{12};
+  juce::OpenGLContext gpu;
+  std::array<Channel, 4> channels;
+  std::array<Row, 4> rows;
+  std::array<Voice, 4> voices{};
+  std::array<std::atomic<int>, 4> positions{};
+  std::array<std::atomic<Source *>, 4> active{};
+  std::array<std::shared_ptr<Source>, 4> current{};
+  std::vector<std::shared_ptr<Source>> retired;
+  Mailbox<Change, 256> commands;
+  juce::ThreadPool workers{1};
+  juce::Slider cross;
+  juce::TextButton device{"Audio outputs"};
+  std::unique_ptr<juce::FileChooser> chooser;
+  std::atomic<unsigned> misses{0};
+  double sampleRate{48000}, crossValue{.5};
+  void show(juce::Component &c) { addAndMakeVisible(c); }
+  bool submit(Change c) {
+    if (commands.push(c))
+      return true;
+    juce::AlertWindow::showMessageBoxAsync(
+        juce::MessageBoxIconType::WarningIcon, "Control busy",
+        "Try the control again.");
+    return false;
+  }
+  void bind(juce::TextButton &b, int i, Op op, double value = 0) {
+    b.onClick = [this, i, op, value] { submit({op, i, value}); };
+  }
+  template <class F>
+  void slider(juce::Slider &s, double lo, double hi, double initial,
+              F callback) {
+    show(s);
+    s.setRange(lo, hi);
+    s.setValue(initial);
+    s.setTextBoxStyle(juce::Slider::TextBoxRight, false, 54, 22);
+    s.onValueChange = [&s, callback] { callback(s.getValue()); };
+  }
+  void apply(Change c) noexcept {
+    auto &v = voices[c.deck];
+    if (c.op == Op::load) {
+      v = Voice{};
+      v.source = c.source;
+      v.grid.rate = c.source->rate;
+      active[c.deck].store(c.source);
+      return;
     }
-    void apply(Change c) noexcept {
-        auto& v=voices[c.deck];
-        if(c.op==Op::load){v=Voice{};v.source=c.source;v.grid.rate=c.source->rate;active[c.deck].store(c.source);return;}
-        if(c.op==Op::cross){crossValue=c.value;return;}
-        if(c.op==Op::level){v.level=c.value;return;}if(c.op==Op::pitch){v.pitch=c.value;return;}
-        if(c.op==Op::echo){channels[c.deck].wet=float(c.value);return;}
-        if(c.op==Op::bass || c.op==Op::mid || c.op==Op::high){channels[c.deck].gain[int(c.op)-int(Op::bass)]=float(c.value);return;}
-        if(!v.source)return;
-        const double last=double(v.source->length-1);
-        const double point=std::clamp(v.quantized?v.grid.snap(v.frame):v.frame,0.,last);
-        switch(c.op){
-        case Op::play:v.playing=!v.playing;break;
-        case Op::reverse:v.direction=-v.direction;break;
-        case Op::seek:v.frame=c.value*last;v.end=0;break;
-        case Op::jump:v.frame=std::clamp(v.frame+c.value*v.grid.beat(),0.,last);v.end=0;break;
-        case Op::quantize:v.quantized=!v.quantized;break;
-        case Op::bpm:v.grid.bpm=c.value;break;
-        case Op::downbeat:v.grid.origin=v.frame;break;
-        case Op::pfl:v.pfl=!v.pfl;break;
-        case Op::cue:{auto& cue=v.cues[static_cast<size_t>(c.value)];if(cue<0)cue=point;else {v.frame=cue;v.end=0;}break;}
-        case Op::loop:if(v.end>v.begin)v.end=0;else {v.begin=point;v.frame=point;v.end=std::min(last+1,point+c.value*v.grid.beat());}break;
-        case Op::sync:for(auto& other:voices)if(&other!=&v && other.playing){
-            v.pitch=other.grid.bpm*other.pitch/v.grid.bpm;
-            const double beats=(other.frame-other.grid.origin)/other.grid.beat();
-            v.frame=std::clamp(v.grid.snap(v.frame)+(beats-std::round(beats))*v.grid.beat(),0.,last);v.end=0;break;}break;
-        default:break;}
+    if (c.op == Op::cross) {
+      crossValue = c.value;
+      return;
     }
-    juce::TextEditor search;juce::ComboBox matches,target;juce::TextButton recall{"Load selected"};
-    std::vector<Library::Track> results;
-    unsigned queryVersion=0;
-    static std::string dbPath(){
-        auto dir=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Lenlu Workstation");
-        if(dir.createDirectory().failed())throw std::runtime_error("Library unavailable");
-        return dir.getChildFile("media.sqlite").getFullPathName().toStdString();
+    if (c.op == Op::level) {
+      v.level = c.value;
+      return;
     }
-    void refreshLibrary(){
-        const auto version=++queryVersion;
-        juce::Component::SafePointer<Console> safe(this);
-        workers.addJob([safe,version,term=search.getText().toStdString()]{
-            try {
-                auto tracks=Library(dbPath()).search(term);
-                juce::MessageManager::callAsync([safe,version,tracks=std::move(tracks)]{
-                    if(!safe || safe->queryVersion!=version)return;
-                    safe->results=tracks;safe->matches.clear();
-                    int item=0;for(const auto& t:tracks)safe->matches.addItem(juce::String::fromUTF8(t.title.c_str()),++item);
-                    if(item)safe->matches.setSelectedId(1);
-                });
-            }catch(const std::exception&){juce::MessageManager::callAsync([safe]{if(safe)juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Library unavailable","The media catalogue could not be opened.");});}
-        });
+    if (c.op == Op::pitch) {
+      v.pitch = c.value;
+      return;
     }
-    void open(int i){
-        chooser=std::make_unique<juce::FileChooser>("Load a track");
-        chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[this,i](const auto& fc){
-            auto file=fc.getResult();if(file.existsAsFile())loadFile(i,file);
-        });
+    if (c.op == Op::echo) {
+      channels[c.deck].wet = float(c.value);
+      return;
     }
-    void loadFile(int i,const juce::File& file){
-            juce::Component::SafePointer<Console> safe(this);
-            workers.addJob([this,file,i,safe]{
-                std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
-                auto src=reader && reader->lengthInSamples>0 ? std::make_shared<Source>(std::move(reader)):nullptr;
-                bool saved=true;
-                try{if(src)Library(dbPath()).remember({file.getFileNameWithoutExtension().toStdString(),file.getFullPathName().toStdString()});}catch(const std::exception&){saved=false;}
-                juce::MessageManager::callAsync([safe,i,src,file,saved]{
-                    if(!safe)return;
-                    if(!src){juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Track unavailable","Select a supported audio file.");return;}
-                    if(!safe->submit({Op::load,i,0,src.get()}))return;
-                    if(safe->current[i])safe->retired.push_back(safe->current[i]);
-                    if(saved)safe->refreshLibrary();else juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Library unavailable","Track history could not be saved.");
-                    safe->current[i]=src;safe->rows[i].wave->load(file);safe->rows[i].title.setText(file.getFileNameWithoutExtension(),juce::dontSendNotification);
-                });
+    if (c.op == Op::bass || c.op == Op::mid || c.op == Op::high) {
+      channels[c.deck].gain[int(c.op) - int(Op::bass)] = float(c.value);
+      return;
+    }
+    if (!v.source)
+      return;
+    const double last = double(v.source->length - 1);
+    const double point =
+        std::clamp(v.quantized ? v.grid.snap(v.frame) : v.frame, 0., last);
+    switch (c.op) {
+    case Op::play:
+      v.playing = !v.playing;
+      break;
+    case Op::reverse:
+      v.direction = -v.direction;
+      break;
+    case Op::seek:
+      v.frame = c.value * last;
+      v.end = 0;
+      break;
+    case Op::jump:
+      v.frame = std::clamp(v.frame + c.value * v.grid.beat(), 0., last);
+      v.end = 0;
+      break;
+    case Op::quantize:
+      v.quantized = !v.quantized;
+      break;
+    case Op::bpm:
+      v.grid.bpm = c.value;
+      break;
+    case Op::downbeat:
+      v.grid.origin = v.frame;
+      break;
+    case Op::pfl:
+      v.pfl = !v.pfl;
+      break;
+    case Op::cue: {
+      auto &cue = v.cues[static_cast<size_t>(c.value)];
+      if (cue < 0)
+        cue = point;
+      else {
+        v.frame = cue;
+        v.end = 0;
+      }
+      break;
+    }
+    case Op::loop:
+      if (v.end > v.begin)
+        v.end = 0;
+      else {
+        v.begin = point;
+        v.frame = point;
+        v.end = std::min(last + 1, point + c.value * v.grid.beat());
+      }
+      break;
+    case Op::sync:
+      for (auto &other : voices)
+        if (&other != &v && other.playing) {
+          v.pitch = other.grid.bpm * other.pitch / v.grid.bpm;
+          const double beats =
+              (other.frame - other.grid.origin) / other.grid.beat();
+          v.frame = std::clamp(v.grid.snap(v.frame) +
+                                   (beats - std::round(beats)) * v.grid.beat(),
+                               0., last);
+          v.end = 0;
+          break;
+        }
+      break;
+    default:
+      break;
+    }
+  }
+  static void notice(const juce::String &title) {
+    juce::AlertWindow::showMessageBoxAsync(
+        juce::MessageBoxIconType::WarningIcon, title,
+        "Check the selected connection and try again.");
+  }
+  static juce::File mappingFile() {
+    return juce::File::getSpecialLocation(
+               juce::File::userApplicationDataDirectory)
+        .getChildFile("Lenlu Workstation")
+        .getChildFile("mappings.json");
+  }
+  void saveMappings() {
+    auto file = mappingFile();
+    file.getParentDirectory().createDirectory();
+    if (!file.replaceWithText(juce::JSON::toString(controllers.save())))
+      notice("Could not save controller mappings");
+  }
+  Controllers controllers;
+  juce::ComboBox midiDevices, action;
+  juce::TextButton learn{"Learn MIDI"}, osc{"Enable OSC"};
+  bool oscEnabled = false;
+  juce::TextEditor search;
+  juce::ComboBox matches, target;
+  juce::TextButton recall{"Load selected"};
+  std::vector<Library::Track> results;
+  unsigned queryVersion = 0;
+  static std::string dbPath() {
+    auto dir =
+        juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+            .getChildFile("Lenlu Workstation");
+    if (dir.createDirectory().failed())
+      throw std::runtime_error("Library unavailable");
+    return dir.getChildFile("media.sqlite").getFullPathName().toStdString();
+  }
+  void refreshLibrary() {
+    const auto version = ++queryVersion;
+    juce::Component::SafePointer<Console> safe(this);
+    workers.addJob([safe, version, term = search.getText().toStdString()] {
+      try {
+        auto tracks = Library(dbPath()).search(term);
+        juce::MessageManager::callAsync(
+            [safe, version, tracks = std::move(tracks)] {
+              if (!safe || safe->queryVersion != version)
+                return;
+              safe->results = tracks;
+              safe->matches.clear();
+              int item = 0;
+              for (const auto &t : tracks)
+                safe->matches.addItem(juce::String::fromUTF8(t.title.c_str()),
+                                      ++item);
+              if (item)
+                safe->matches.setSelectedId(1);
             });
+      } catch (const std::exception &) {
+        juce::MessageManager::callAsync([safe] {
+          if (safe)
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::MessageBoxIconType::WarningIcon, "Library unavailable",
+                "The media catalogue could not be opened.");
+        });
+      }
+    });
+  }
+  void open(int i) {
+    chooser = std::make_unique<juce::FileChooser>("Load a track");
+    chooser->launchAsync(juce::FileBrowserComponent::openMode |
+                             juce::FileBrowserComponent::canSelectFiles,
+                         [this, i](const auto &fc) {
+                           auto file = fc.getResult();
+                           if (file.existsAsFile())
+                             loadFile(i, file);
+                         });
+  }
+  static double analyzeTempo(juce::AudioFormatReader &reader) {
+    const int hop = std::max(1, juce::roundToInt(reader.sampleRate / 100.0));
+    const auto limit = std::min<int64_t>(reader.lengthInSamples, hop * 4500LL);
+    juce::AudioBuffer<float> buffer(1, hop);
+    double previous = 0;
+    std::vector<double> onset;
+    for (int64_t offset = 0; offset + hop <= limit; offset += hop) {
+      if (!reader.read(&buffer, 0, hop, offset, true, false))
+        break;
+      const auto energy = std::log1p(100 * buffer.getRMSLevel(0, 0, hop));
+      onset.push_back(std::max(0., double(energy) - previous));
+      previous = energy;
     }
-    void timerCallback() override {
-        // Acknowledging the latest load also acknowledges all older queued loads.
-        bool caughtUp=true;
-        for(int i=0;i<4;++i){caughtUp &= active[i].load()==current[i].get();
-            rows[i].wave->progress=positions[i].load()/10000.;rows[i].wave->repaint();
-            if(!rows[i].seek.isMouseButtonDown())rows[i].seek.setValue(positions[i].load()/10000.,juce::dontSendNotification);}
-        if(caughtUp)retired.clear();
+    return estimateTempo(onset);
+  }
+  void loadFile(int i, const juce::File &file) {
+    juce::Component::SafePointer<Console> safe(this);
+    workers.addJob([this, file, i, safe] {
+      std::unique_ptr<juce::AudioFormatReader> reader(
+          formats.createReaderFor(file));
+      const auto bpm = reader ? analyzeTempo(*reader) : 0.;
+      auto src = reader && reader->lengthInSamples > 0
+                     ? std::make_shared<Source>(std::move(reader))
+                     : nullptr;
+      bool saved = true;
+      try {
+        if (src)
+          Library(dbPath()).remember(
+              {file.getFileNameWithoutExtension().toStdString(),
+               file.getFullPathName().toStdString()});
+      } catch (const std::exception &) {
+        saved = false;
+      }
+      juce::MessageManager::callAsync([safe, i, src, file, saved, bpm] {
+        if (!safe)
+          return;
+        if (!src) {
+          juce::AlertWindow::showMessageBoxAsync(
+              juce::MessageBoxIconType::WarningIcon, "Track unavailable",
+              "Select a supported audio file.");
+          return;
+        }
+        if (!safe->submit({Op::load, i, 0, src.get()}))
+          return;
+        if (safe->current[i])
+          safe->retired.push_back(safe->current[i]);
+        if (saved)
+          safe->refreshLibrary();
+        else
+          juce::AlertWindow::showMessageBoxAsync(
+              juce::MessageBoxIconType::WarningIcon, "Library unavailable",
+              "Track history could not be saved.");
+        safe->current[i] = src;
+        safe->rows[i].bpm.setValue(bpm > 0 ? bpm : 120.,
+                                   juce::sendNotificationSync);
+        safe->submit({Op::bpm, i, safe->rows[i].bpm.getValue()});
+        safe->rows[i].wave->load(file);
+        safe->rows[i].title.setText(file.getFileNameWithoutExtension(),
+                                    juce::dontSendNotification);
+      });
+    });
+  }
+  void timerCallback() override {
+    // Acknowledging the latest load also acknowledges all older queued loads.
+    controllers.drain();
+    bool caughtUp = true;
+    for (int i = 0; i < 4; ++i) {
+      caughtUp &= active[i].load() == current[i].get();
+      rows[i].wave->progress = positions[i].load() / 10000.;
+      rows[i].wave->repaint();
+      if (!rows[i].seek.isMouseButtonDown())
+        rows[i].seek.setValue(positions[i].load() / 10000.,
+                              juce::dontSendNotification);
     }
+    if (caughtUp)
+      retired.clear();
+  }
 };
 
 // Native window and device lifetime follow the JUCE application lifecycle.
 class App final : public juce::JUCEApplication {
-    class Window final : public juce::DocumentWindow {
-    public:
-        Window():DocumentWindow("Lenlu Workstation",juce::Colours::black,allButtons){setUsingNativeTitleBar(true);setContentOwned(new Console,true);setResizable(true,true);setResizeLimits(720,740,4096,4096);centreWithSize(1100,820);setVisible(true);}
-        void closeButtonPressed() override {juce::JUCEApplication::getInstance()->systemRequestedQuit();}
-    };
-    std::unique_ptr<Window> window;
+  class Window final : public juce::DocumentWindow {
+  public:
+    Window()
+        : DocumentWindow("Lenlu Workstation", juce::Colours::black,
+                         allButtons) {
+      setUsingNativeTitleBar(true);
+      setContentOwned(new Console, true);
+      setResizable(true, true);
+      setResizeLimits(720, 740, 4096, 4096);
+      centreWithSize(1100, 820);
+      setVisible(true);
+    }
+    void closeButtonPressed() override {
+      juce::JUCEApplication::getInstance()->systemRequestedQuit();
+    }
+  };
+  std::unique_ptr<Window> window;
+
 public:
-    const juce::String getApplicationName() override{return "Lenlu Workstation";}
-    const juce::String getApplicationVersion() override{return "0.1.0";}
-    void initialise(const juce::String&) override{window=std::make_unique<Window>();}
-    void shutdown() override{window.reset();}
+  const juce::String getApplicationName() override {
+    return "Lenlu Workstation";
+  }
+  const juce::String getApplicationVersion() override { return "0.1.0"; }
+  void initialise(const juce::String &) override {
+    window = std::make_unique<Window>();
+  }
+  void shutdown() override { window.reset(); }
 };
 START_JUCE_APPLICATION(App)
