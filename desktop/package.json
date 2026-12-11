@@ -25,7 +25,7 @@
     "win": {
       "target": "nsis",
       "icon": "../ui/icon.ico",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": true
     },
     "nsis": {
       "oneClick": false,
@@ -39,7 +39,8 @@
       "hardenedRuntime": false,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Use the microphone for live talkover when you choose Mic."
-      }
+      },
+      "icon": "brand.icns"
     },
     "linux": {
       "target": "dir",

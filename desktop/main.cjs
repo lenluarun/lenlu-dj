@@ -39,7 +39,7 @@ function fit(bounds, minWidth, minHeight) {
 function makeWindow(isRemote, bounds) {
   const win = new BrowserWindow({ width: isRemote ? 550 : 1440, height: isRemote ? 680 : 900,
     ...fit(bounds, isRemote ? 320 : 480, 400), backgroundColor: "#101214",
-    autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
+    icon: path.join(resourceDir, "ui", "icon.png"), autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: isRemote ? undefined : path.join(__dirname, "preload.cjs") } });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", e => e.preventDefault());
