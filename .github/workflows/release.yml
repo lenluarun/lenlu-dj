@@ -1,0 +1,149 @@
+name: App Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag when triggered manually (e.g. v1.0.0)"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-bundle-web:
+    name: Test & Build Portable Web/Node Laptop Bundle
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run unit tests
+        run: npx tsx --test tests/*.test.ts
+
+      - name: Run lint checks
+        run: npm run lint
+
+      - name: Build production frontend & laptop bundle
+        run: npm run bundle:laptop
+
+      - name: Upload portable laptop bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-laptop-bundle
+          path: dist-laptop/phase-lenlu-dj-portable
+
+  build-rust-laptop:
+    name: Build Native Rust Laptop Package (${{ matrix.label }})
+    needs: test-and-bundle-web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x64
+            bin: lenlu-dj
+          - os: macos-latest
+            label: macos-arm64
+            bin: lenlu-dj
+          - os: windows-latest
+            label: windows-x64
+            bin: lenlu-dj.exe
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run Rust DSP unit tests
+        run: cargo test --manifest-path src-rust/Cargo.toml
+
+      - name: Build release binary
+        run: cargo build --release --manifest-path src-rust/Cargo.toml
+
+      - name: Verify Rust DSP self-test
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            ./src-rust/target/release/lenlu-dj.exe --dsp-selftest
+          else
+            ./src-rust/target/release/lenlu-dj --dsp-selftest
+          fi
+        shell: bash
+
+      - name: Download portable laptop bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: portable-laptop-bundle
+          path: staged-bundle
+
+      - name: Assemble OS-specific laptop installer archive
+        shell: bash
+        run: |
+          mkdir -p staged-bundle/bin os-release
+          cp "src-rust/target/release/${{ matrix.bin }}" "staged-bundle/bin/${{ matrix.bin }}"
+          if [ "${{ runner.os }}" != "Windows" ]; then
+            chmod +x "staged-bundle/bin/${{ matrix.bin }}" "staged-bundle/install-linux-macos.sh" "staged-bundle/start-lenlu-dj.sh"
+            tar -czf "os-release/phase-lenlu-dj-${{ matrix.label }}.tar.gz" -C staged-bundle .
+          else
+            7z a -tzip "os-release/phase-lenlu-dj-${{ matrix.label }}.zip" ./staged-bundle/*
+          fi
+
+      - name: Upload OS release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.label }}
+          path: os-release/*
+
+  publish-release:
+    name: Publish Cross-Platform GitHub Release
+    needs: [test-and-bundle-web, build-rust-laptop]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-staging
+
+      - name: Resolve release version & generate checksums
+        id: meta
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="${{ github.event.inputs.release_tag || 'v1.0.0' }}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          mkdir -p release-artifacts
+          cp release-staging/pkg-*/* release-artifacts/
+          (cd release-staging/portable-laptop-bundle && zip -rq "../../release-artifacts/phase-lenlu-dj-${TAG}-portable.zip" .)
+          (cd release-artifacts && sha256sum * > SHA256SUMS.txt)
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Phase · Lenlu DJ ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          files: |
+            release-artifacts/*.tar.gz
+            release-artifacts/*.zip
+            release-artifacts/SHA256SUMS.txt

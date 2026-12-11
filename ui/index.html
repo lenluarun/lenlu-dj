@@ -10,7 +10,7 @@
   <link rel="icon" href="/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="deckpro-tokens.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -27,7 +27,7 @@
           </span>
           <span class="phase-name">Phase</span>
         </button>
-        <time id="hdrClock" class="hdr-clock" aria-label="Clock">00:00:00</time>
+        <time id="hdrClock" class="hdr-clock" aria-label="Software Runtime" title="Software Runtime (HH:MM:SS)">RUN 00:00:00</time>
       </div>
 
       <div class="toolbar-center">
@@ -50,10 +50,10 @@
       </div>
     </header>
 
-    <section class="waveforms" id="overview" aria-label="Scrolling beat waveforms"></section>
+    <section class="waveforms" id="overview" data-card-id="overview" data-card-label="Waveforms" aria-label="Scrolling beat waveforms"></section>
 
     <section class="performance" id="desk" aria-label="Performance decks and mixer">
-      <aside class="mixer" id="mixer" aria-label="Channel mixer">
+      <aside class="mixer" id="mixer" data-card-id="mixer" data-card-label="Center Mixer" aria-label="Channel mixer">
         <div class="mixer-top">
           <div class="eq-col" id="eqColA" aria-label="Deck A EQ"></div>
           <div class="meter-bay" aria-label="Stereo level meter">
@@ -115,7 +115,7 @@
     </section>
 
     <section class="library" id="librarySection" aria-label="Track library">
-      <div class="carousel-panel" id="coverCarousel" aria-label="Swipe cover flow or drag covers up to load Deck A or B">
+      <div class="carousel-panel" id="coverCarousel" data-card-id="carousel" data-card-label="3D Cover Slider" aria-label="Swipe cover flow or drag covers up to load Deck A or B">
         <div id="coverCarouselStage"></div>
         <div class="carousel-deck-bar">
           <img id="carouselCoverThumb" class="carousel-cover-thumb" src="/icon.png" alt="Selected track cover" draggable="true" title="Drag cover onto Deck A or Deck B">
@@ -136,7 +136,7 @@
         </div>
       </div>
 
-      <div class="browser-panel">
+      <div class="browser-panel" data-card-id="browser" data-card-label="Track Library">
         <div class="browser-bar">
           <div id="trackFilters" aria-label="Genre filter"></div>
           <div class="browser-actions">
@@ -166,21 +166,27 @@
       <div class="page-head-bar">
         <div>
           <h2>Ad-Free YouTube Decks</h2>
-          <p>Paste any YouTube link to play without ads, synced with crossfader and master mutes.</p>
+          <p>Search any song name on YouTube or paste a link to mix without ads.</p>
         </div>
         <div class="yt-input-bar">
-          <input id="ytUrlInput" type="url" placeholder="Paste YouTube URL or ID..." aria-label="YouTube URL">
-          <select id="ytTargetSelect" aria-label="Target deck">
-            <option value="0">Deck A</option>
-            <option value="1">Deck B</option>
-            <option value="queue">Library</option>
-          </select>
-          <button type="button" id="ytLoadBtn" class="primary-yt-btn">Load</button>
+          <div class="yt-search-group">
+            <input id="ytSearchInput" type="search" placeholder="Search YouTube song name or artist..." aria-label="Search YouTube song">
+            <button type="button" id="ytSearchBtn" class="primary-yt-btn">Search</button>
+          </div>
+          <div class="yt-link-group">
+            <input id="ytUrlInput" type="url" placeholder="Paste YouTube URL or ID..." aria-label="YouTube URL">
+            <select id="ytTargetSelect" aria-label="Target deck">
+              <option value="0">Deck A</option>
+              <option value="1">Deck B</option>
+              <option value="queue">Library</option>
+            </select>
+            <button type="button" id="ytLoadBtn" class="import-btn">Load Link</button>
+          </div>
         </div>
       </div>
       <div class="yt-grid">
         <div class="yt-deck-cards">
-          <div class="yt-deck-slot" data-yt-deck="0">
+          <div class="yt-deck-slot" data-yt-deck="0" data-card-id="ytDeckA" data-card-label="YouTube Deck A">
             <div class="yt-slot-head">
               <span class="deck-badge-sm a">DECK A · YT</span>
               <span id="ytDeckATitle" class="yt-slot-title">Empty</span>
@@ -190,10 +196,10 @@
               </div>
             </div>
             <div class="yt-player-frame" id="ytFrameHostA">
-              <div class="yt-empty">Load a YouTube link onto Deck A for ad-free playback.</div>
+              <div class="yt-empty">Search a song or paste a YouTube link to play on Deck A.</div>
             </div>
           </div>
-          <div class="yt-deck-slot" data-yt-deck="1">
+          <div class="yt-deck-slot" data-yt-deck="1" data-card-id="ytDeckB" data-card-label="YouTube Deck B">
             <div class="yt-slot-head">
               <span class="deck-badge-sm b">DECK B · YT</span>
               <span id="ytDeckBTitle" class="yt-slot-title">Empty</span>
@@ -203,17 +209,149 @@
               </div>
             </div>
             <div class="yt-player-frame" id="ytFrameHostB">
-              <div class="yt-empty">Load a YouTube link onto Deck B for ad-free playback.</div>
+              <div class="yt-empty">Search a song or paste a YouTube link to play on Deck B.</div>
             </div>
           </div>
         </div>
-        <aside class="yt-queue-panel">
+        <aside class="yt-queue-panel" data-card-id="ytQueue" data-card-label="YouTube Search &amp; Queue">
           <div class="yt-queue-head">
-            <strong>YouTube Mix Queue &amp; Quick Links</strong>
+            <div class="yt-panel-tabs" role="tablist" aria-label="YouTube browser mode">
+              <button type="button" id="ytTabSearch" class="yt-tab-btn" role="tab" aria-selected="false">Search Results</button>
+              <button type="button" id="ytTabQueue" class="yt-tab-btn active" role="tab" aria-selected="true">Mix Queue</button>
+            </div>
             <span id="ytStatusText">Ready</span>
           </div>
+          <div id="ytSearchResults" class="yt-saved-list" hidden></div>
           <div id="ytSavedList" class="yt-saved-list"></div>
         </aside>
+      </div>
+    </section>
+
+    <!-- Page: 10-Band Graphic Equalizer & Per-Deck Studio Reverb -->
+    <section class="workspace-page" id="eqPage" hidden aria-label="10-Band Equalizer and Per-Deck Reverb">
+      <div class="page-head-bar">
+        <div>
+          <h2>10-Band Equalizer &amp; Studio Reverbs</h2>
+          <p>Precision 10-band graphic EQ (31 Hz – 16 kHz) and independent convolution reverb rack for each deck.</p>
+        </div>
+        <div class="eq-page-actions">
+          <button type="button" id="eqResetAllBtn" class="import-btn" title="Flatten 10-band EQ on both decks">Reset EQ</button>
+          <button type="button" id="revResetAllBtn" class="import-btn" title="Reset Reverb racks on both decks">Reset Reverbs</button>
+          <button type="button" id="eqRevResetAllBtn" class="import-btn" title="Reset both 10-band EQ and Reverbs">Reset Both</button>
+        </div>
+      </div>
+      <div class="eq-studio-grid">
+        <article class="eq-card" data-eq-deck="0" data-card-id="eqDeckA" data-card-label="Deck A · 10-Band EQ &amp; Reverb">
+          <div class="eq-card-head">
+            <div class="eq-deck-title">
+              <span class="deck-badge-sm a">DECK A</span>
+              <strong>10-Band Graphic EQ</strong>
+            </div>
+            <div class="eq-deck-controls">
+              <select id="eqPresetA" class="slider-opt-sel" aria-label="Deck A EQ Preset">
+                <option value="custom">Custom</option>
+                <option value="flat" selected>Flat</option>
+                <option value="club">Club Curve</option>
+                <option value="bass">Bass Boost</option>
+                <option value="vocal">Vocal Clarity</option>
+                <option value="crisp">Crisp Highs</option>
+              </select>
+              <button type="button" id="eqBypassA" class="mini-chip-btn on" aria-pressed="true" title="Enable or bypass Deck A 10-band EQ">EQ ON</button>
+              <button type="button" id="eqResetA" class="mini-chip-btn" title="Flatten Deck A 10-band EQ">Flat</button>
+            </div>
+          </div>
+          <div id="eqBankA" class="eq-band-bank" aria-label="Deck A 10-Band EQ Sliders"></div>
+          <div class="reverb-rack" id="revRackA">
+            <div class="reverb-rack-head">
+              <strong>Deck A · Studio Reverb</strong>
+              <div class="eq-deck-controls">
+                <select id="revPresetA" class="slider-opt-sel" aria-label="Deck A Reverb Preset">
+                  <option value="room">Room</option>
+                  <option value="club" selected>Club</option>
+                  <option value="plate">Plate</option>
+                  <option value="hall">Hall</option>
+                  <option value="arena">Arena</option>
+                </select>
+                <button type="button" id="revEnableA" class="mini-chip-btn on" aria-pressed="true">REV ON</button>
+                <button type="button" id="revResetA" class="mini-chip-btn">Reset</button>
+              </div>
+            </div>
+            <div class="reverb-sliders">
+              <label class="rev-param">
+                <span>Wet Mix <b id="revMixValA">0%</b></span>
+                <input id="revMixA" type="range" min="0" max="1" step="0.01" value="0">
+              </label>
+              <label class="rev-param">
+                <span>Room Decay <b id="revDecayValA">1.35s</b></span>
+                <input id="revDecayA" type="range" min="0.2" max="4.5" step="0.05" value="1.35">
+              </label>
+              <label class="rev-param">
+                <span>Pre-Delay <b id="revPreValA">18ms</b></span>
+                <input id="revPreA" type="range" min="0" max="120" step="2" value="18">
+              </label>
+              <label class="rev-param">
+                <span>Damping <b id="revDampValA">5.4k</b></span>
+                <input id="revDampA" type="range" min="1200" max="12000" step="100" value="5400">
+              </label>
+            </div>
+          </div>
+        </article>
+
+        <article class="eq-card" data-eq-deck="1" data-card-id="eqDeckB" data-card-label="Deck B · 10-Band EQ &amp; Reverb">
+          <div class="eq-card-head">
+            <div class="eq-deck-title">
+              <span class="deck-badge-sm b">DECK B</span>
+              <strong>10-Band Graphic EQ</strong>
+            </div>
+            <div class="eq-deck-controls">
+              <select id="eqPresetB" class="slider-opt-sel" aria-label="Deck B EQ Preset">
+                <option value="custom">Custom</option>
+                <option value="flat" selected>Flat</option>
+                <option value="club">Club Curve</option>
+                <option value="bass">Bass Boost</option>
+                <option value="vocal">Vocal Clarity</option>
+                <option value="crisp">Crisp Highs</option>
+              </select>
+              <button type="button" id="eqBypassB" class="mini-chip-btn on" aria-pressed="true" title="Enable or bypass Deck B 10-band EQ">EQ ON</button>
+              <button type="button" id="eqResetB" class="mini-chip-btn" title="Flatten Deck B 10-band EQ">Flat</button>
+            </div>
+          </div>
+          <div id="eqBankB" class="eq-band-bank" aria-label="Deck B 10-Band EQ Sliders"></div>
+          <div class="reverb-rack" id="revRackB">
+            <div class="reverb-rack-head">
+              <strong>Deck B · Studio Reverb</strong>
+              <div class="eq-deck-controls">
+                <select id="revPresetB" class="slider-opt-sel" aria-label="Deck B Reverb Preset">
+                  <option value="room">Room</option>
+                  <option value="club" selected>Club</option>
+                  <option value="plate">Plate</option>
+                  <option value="hall">Hall</option>
+                  <option value="arena">Arena</option>
+                </select>
+                <button type="button" id="revEnableB" class="mini-chip-btn on" aria-pressed="true">REV ON</button>
+                <button type="button" id="revResetB" class="mini-chip-btn">Reset</button>
+              </div>
+            </div>
+            <div class="reverb-sliders">
+              <label class="rev-param">
+                <span>Wet Mix <b id="revMixValB">0%</b></span>
+                <input id="revMixB" type="range" min="0" max="1" step="0.01" value="0">
+              </label>
+              <label class="rev-param">
+                <span>Room Decay <b id="revDecayValB">1.35s</b></span>
+                <input id="revDecayB" type="range" min="0.2" max="4.5" step="0.05" value="1.35">
+              </label>
+              <label class="rev-param">
+                <span>Pre-Delay <b id="revPreValB">18ms</b></span>
+                <input id="revPreB" type="range" min="0" max="120" step="2" value="18">
+              </label>
+              <label class="rev-param">
+                <span>Damping <b id="revDampValB">5.4k</b></span>
+                <input id="revDampB" type="range" min="1200" max="12000" step="100" value="5400">
+              </label>
+            </div>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -227,7 +365,7 @@
         <button type="button" id="fxResetAllBtn" class="import-btn" title="Reset All FX & Stems">Reset</button>
       </div>
       <div class="fx-studio-grid">
-        <div class="xy-card" data-xy-deck="0">
+        <div class="xy-card" data-xy-deck="0" data-card-id="fxPadA" data-card-label="Deck A XY &amp; Stems">
           <div class="xy-head">
             <strong style="color:var(--a)">Deck A · XY Pad</strong>
             <span id="xyReadoutA">Neutral · FX 0%</span>
@@ -241,7 +379,7 @@
           <div class="stem-matrix" id="stemMatrixA"></div>
         </div>
 
-        <div class="xy-card" data-xy-deck="1">
+        <div class="xy-card" data-xy-deck="1" data-card-id="fxPadB" data-card-label="Deck B XY &amp; Stems">
           <div class="xy-head">
             <strong style="color:var(--b)">Deck B · XY Pad</strong>
             <span id="xyReadoutB">Neutral · FX 0%</span>
@@ -255,7 +393,7 @@
           <div class="stem-matrix" id="stemMatrixB"></div>
         </div>
 
-        <div class="xy-card studio-sampler-card">
+        <div class="xy-card studio-sampler-card" data-card-id="fxSampler" data-card-label="Quick Sampler">
           <div class="xy-head">
             <strong>Quick Sampler</strong>
             <div style="display:flex;gap:6px;align-items:center">
@@ -282,7 +420,7 @@
         <button type="button" id="layoutResetBtn" class="import-btn" title="Reset Default Layout">Reset</button>
       </div>
       <div class="layout-studio-grid">
-        <div class="layout-card">
+        <div class="layout-card" data-card-id="layOrder" data-card-label="Deck Order &amp; Preset">
           <h3>1. Deck Order</h3>
           <div class="layout-btn-group" id="layoutOrderBtns">
             <button type="button" data-order="standard">A · Mix · B</button>
@@ -299,7 +437,7 @@
           </div>
         </div>
 
-        <div class="layout-card">
+        <div class="layout-card" data-card-id="layModules" data-card-label="Visible Modules">
           <h3>3. Visible Modules &amp; Artwork</h3>
           <label class="layout-toggle"><input type="checkbox" id="layShowWaveforms" checked><span>Show Top Dual Scrolling Waveforms</span></label>
           <label class="layout-toggle"><input type="checkbox" id="layShowCarousel" checked><span>Show 3D Song Cover Slider</span></label>
@@ -308,7 +446,7 @@
           <label class="layout-toggle"><input type="checkbox" id="layShowTelemetry" checked><span>Show Deck Pitch &amp; Live Spectrum Strip</span></label>
         </div>
 
-        <div class="layout-card">
+        <div class="layout-card" data-card-id="layTheme" data-card-label="Theme &amp; Scaling">
           <h3>4. Theme, Platter Size &amp; Typography Scale</h3>
           <label class="layout-select-row">
             <span>Console Color Skin</span>
@@ -345,6 +483,26 @@
             </select>
           </label>
         </div>
+
+        <div class="layout-card" data-card-id="layCards" data-card-label="Card Sizes &amp; Workspace Reset">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <h3 style="margin:0">5. Card Sizes &amp; Workspace Reset</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" id="layoutEditKeysBtn" class="mini-chip-btn" title="Open Keyboard Shortcuts Editor">Edit Keys</button>
+              <button type="button" id="cardsResetAllBtn" class="mini-chip-btn" title="Reset all card sizes and custom styles">Reset Cards</button>
+            </div>
+          </div>
+          <label class="layout-toggle"><input type="checkbox" id="layShowCardHandles" checked><span>Show Drag Resize &amp; Customize Handles on Cards</span></label>
+          <p class="card-mgr-hint">Drag any card's bottom-right corner handle to resize, double-click handle to reset, or click ⚙ to customize width, height, padding, and accent border.</p>
+          <div class="workspace-reset-grid" aria-label="Workspace Reset Options">
+            <button type="button" id="resetLayoutOnlyBtn" title="Restore default deck order, density, and skin">Reset Layout</button>
+            <button type="button" id="resetKeymapOnlyBtn" title="Restore all default keyboard shortcuts">Reset Shortcuts</button>
+            <button type="button" id="resetEqReverbOnlyBtn" title="Flatten 10-band EQ and clear Reverb wetness on both decks">Reset EQ &amp; Reverb</button>
+            <button type="button" id="resetSettingsOnlyBtn" title="Restore all Phase Settings back to defaults">Reset Preferences</button>
+            <button type="button" id="workspaceFactoryResetBtn" class="danger-reset-btn" title="Reset cards, layout, shortcuts, EQ/Reverb, and preferences">Factory Reset Workspace</button>
+          </div>
+          <div id="layoutCardManager" class="layout-card-manager"></div>
+        </div>
       </div>
     </section>
 
@@ -367,6 +525,44 @@
         <div id="manualBody" class="manual-body"></div>
       </div>
     </section>
+  </div>
+
+  <!-- Floating Card Customizer Popover -->
+  <div id="cardCustomizePopover" class="card-popover" hidden role="dialog" aria-label="Customize Card">
+    <div class="card-pop-head">
+      <strong id="cardPopTitle">Customize Card</strong>
+      <button type="button" id="cardPopClose" aria-label="Close card customizer">✕</button>
+    </div>
+    <label class="card-pop-row">
+      <span>Width Scale (<b id="cardPopWVal">100%</b>)</span>
+      <input id="cardPopWidth" type="range" min="0.45" max="1.85" step="0.05" value="1">
+    </label>
+    <label class="card-pop-row">
+      <span>Height (<b id="cardPopHVal">Auto</b>)</span>
+      <input id="cardPopHeight" type="range" min="92" max="820" step="10" value="240">
+    </label>
+    <label class="card-pop-check">
+      <input id="cardPopAutoHeight" type="checkbox" checked>
+      <span>Auto Height</span>
+    </label>
+    <label class="card-pop-check">
+      <input id="cardPopCompact" type="checkbox">
+      <span>Compact Padding</span>
+    </label>
+    <label class="card-pop-row">
+      <span>Accent Border</span>
+      <select id="cardPopAccent">
+        <option value="">Default</option>
+        <option value="cyan">Cyan</option>
+        <option value="amber">Amber</option>
+        <option value="emerald">Emerald</option>
+        <option value="purple">Purple</option>
+      </select>
+    </label>
+    <div class="card-pop-actions">
+      <button type="button" id="cardPopHide">Hide Card</button>
+      <button type="button" id="cardPopReset">Reset Card</button>
+    </div>
   </div>
 
   <!-- Floating Drag-to-Deck Ghost -->

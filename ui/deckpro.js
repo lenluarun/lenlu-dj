@@ -10,12 +10,13 @@ function isEditableTarget(el) {
 }
 ["copy", "cut", "selectstart", "contextmenu"].forEach((evName) => {
   document.addEventListener(evName, (e) => {
+    if ((evName === "copy" || evName === "selectstart") && e.target?.closest?.("#manualBody")) return;
     if (!isEditableTarget(e.target)) e.preventDefault();
   });
 });
 
-/* ── 1. Multi-Page Workspace Shuttle (Decks | Library | YouTube | FX | Layout | Manual) ── */
-const WORKSPACE_PAGES = ["Decks", "Library", "YouTube", "FX", "Layout", "Manual"];
+/* ── 1. Multi-Page Workspace Shuttle (Decks | Library | YouTube | EQ | FX | Layout | Manual) ── */
+const WORKSPACE_PAGES = ["Decks", "Library", "YouTube", "EQ", "FX", "Layout", "Manual"];
 let activeWorkspacePage = "Decks";
 
 function switchWorkspacePage(label) {
@@ -32,11 +33,13 @@ function switchWorkspacePage(label) {
   $("desk").hidden = isSub;
   $("librarySection").hidden = isSub;
   $("youtubePage").hidden = activeWorkspacePage !== "YouTube";
+  if ($("eqPage")) $("eqPage").hidden = activeWorkspacePage !== "EQ";
   $("fxStudioPage").hidden = activeWorkspacePage !== "FX";
   $("layoutPage").hidden = activeWorkspacePage !== "Layout";
   $("manualPage").hidden = activeWorkspacePage !== "Manual";
 
   if (isBrowse) $("search")?.focus();
+  if (activeWorkspacePage === "EQ") syncEqPageUi();
   if (activeWorkspacePage === "FX") syncFxStudioStems();
   if (activeWorkspacePage === "YouTube") window.PhaseYouTubeBridge?.syncPlayState?.();
   if (activeWorkspacePage === "Manual") window.PhaseManual?.render?.($("manualSearch")?.value || "");
@@ -47,7 +50,7 @@ DeckPro.nav(WORKSPACE_PAGES, (_, label) => switchWorkspacePage(label), 0);
 
 $("ytQuickOpen").onclick = () => {
   switchWorkspacePage("YouTube");
-  $("ytUrlInput")?.focus();
+  $("ytSearchInput")?.focus();
 };
 
 $("manualSearch")?.addEventListener("input", (e) => {
@@ -59,7 +62,7 @@ document.querySelectorAll("[data-manual-jump]").forEach((btn) => {
 
 /* ── 2. Quantize Checkboxes (pharmacist-sabot scoped inside Shadow DOM) ── */
 const QUANTIZE_CSS = `
-.glitch-checkbox-wrapper{padding:0;background:none;gap:0;--text-color:#f2f2f2;--font-family:"Inter",system-ui,sans-serif;}
+.glitch-checkbox-wrapper{padding:0;background:none;gap:0;--text-color:#f2f2f2;--font-family:"DM Sans","Plus Jakarta Sans",system-ui,sans-serif;}
 .glitch-checkbox-container{gap:6px;padding:0;cursor:pointer;}
 .checkbox-box{width:15px;height:15px;border-radius:4px;border:1.5px solid var(--primary-color);background:#0f1011;clip-path:none;}
 .glitch-checkbox-container input:checked+.checkbox-box{background:var(--primary-color);}
@@ -331,7 +334,8 @@ function renderKeymapEditor(warnMsg = "") {
     btn.className = "key-cap-btn" + (editingActionId === act.id ? " listening" : "");
     btn.textContent = editingActionId === act.id ? "PRESS KEY…" : prettyKey(customKeymap[act.id]);
     btn.title = "Click and press a unique key (no duplicates allowed)";
-    btn.onclick = () => {
+    btn.onclick = (ev) => {
+      ev.currentTarget.blur();
       editingActionId = editingActionId === act.id ? null : act.id;
       renderKeymapEditor();
     };
@@ -350,13 +354,25 @@ $("keymapDialog")?.addEventListener("close", () => {
   editingActionId = null;
 });
 
-$("keymapOpen").onclick = openKeymapModal;
-$("keymapResetBtn").onclick = () => {
+function resetKeymapDefaults(noticeText = "Default keyboard shortcuts restored.") {
   editingActionId = null;
   KEY_ACTIONS.forEach((a) => (customKeymap[a.id] = a.def));
   saveCustomKeymap();
-  renderKeymapEditor("Default keyboard shortcuts restored.");
-};
+  renderKeymapEditor(noticeText);
+  status(noticeText);
+}
+
+$("keymapOpen").onclick = openKeymapModal;
+$("layoutEditKeysBtn")?.addEventListener("click", openKeymapModal);
+$("keymapResetBtn").onclick = () => resetKeymapDefaults("Default keyboard shortcuts restored.");
+
+let lastKeyRebindAt = 0;
+window.addEventListener("keyup", (e) => {
+  if ($("keymapDialog")?.open && (editingActionId || Date.now() - lastKeyRebindAt < 350) && e.key === " ") {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
 
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
@@ -384,7 +400,8 @@ window.addEventListener("keydown", (e) => {
     customKeymap[editingActionId] = check.normalizedKey;
     saveCustomKeymap();
     editingActionId = null;
-    renderKeymapEditor();
+    lastKeyRebindAt = Date.now();
+    renderKeymapEditor(`Updated shortcut to "${prettyKey(check.normalizedKey)}".`);
     return;
   }
 
@@ -394,7 +411,7 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     matched.run();
   }
-});
+}, true);
 
 /* ── 5. Library Cover Carousel (Imported + Demo + YouTube Songs Swipe) & Filter Chips ── */
 refreshCarousel();
@@ -710,22 +727,29 @@ window.PhaseYouTubeBridge = {
     const baseSrc =
       track.embedUrl ||
       `https://www.youtube-nocookie.com/embed/${track.youtubeId}?enablejsapi=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`;
-    iframe.src = track.ytEmbedOnly ? baseSrc : `${baseSrc}&mute=1`;
+    const sep = baseSrc.includes("?") ? "&" : "?";
+    iframe.src = track.ytEmbedOnly ? `${baseSrc}${sep}mute=0` : `${baseSrc}${sep}mute=1`;
     iframe.allow = "autoplay; encrypted-media; picture-in-picture";
     iframe.referrerPolicy = "strict-origin-when-cross-origin";
     iframe.title = track.name;
     host.append(iframe);
     ytDeckFrames[deckIdx] = iframe;
     iframe.onload = () => {
-      setTimeout(() => {
+      const pushVol = () => {
         if (!track.ytEmbedOnly) ytPostMessage(deckIdx, "mute");
+        else ytPostMessage(deckIdx, "unMute");
         window.PhaseYouTubeBridge.syncVolumes();
-      }, 350);
+      };
+      setTimeout(pushVol, 300);
+      setTimeout(pushVol, 900);
     };
     window.PhaseYouTubeBridge.syncPlayState();
   },
   commandDeck(deckIdx, func, args = []) {
     ytPostMessage(deckIdx, func, args);
+    if (func === "playVideo") {
+      setTimeout(() => window.PhaseYouTubeBridge.syncVolumes(), 120);
+    }
   },
   syncVolumes() {
     const masterVal = Number($("master")?.value ?? 0.85);
@@ -736,8 +760,20 @@ window.PhaseYouTubeBridge = {
         ytPostMessage(idx, "mute");
         return;
       }
-      const vol = Math.round(Math.max(0, Math.min(1, d.level * d.crossGain * masterRampFactor * masterVal)) * 100);
-      ytPostMessage(idx, "setVolume", [vol]);
+      const res = PhaseCore.computeYouTubeEmbedVolume({
+        level: d.level,
+        crossGain: d.crossGain,
+        masterRampFactor,
+        masterVolume: masterVal,
+        muted: masterMuted,
+      });
+      if (res.muted) {
+        ytPostMessage(idx, "mute");
+        ytPostMessage(idx, "setVolume", [0]);
+      } else {
+        ytPostMessage(idx, "unMute");
+        ytPostMessage(idx, "setVolume", [res.volume]);
+      }
     });
   },
   syncPlayState() {
@@ -867,6 +903,89 @@ async function resolveAndLoadYouTube(urlOrId, targetVal) {
   }
 }
 
+let ytSearchItems = [];
+let ytPanelMode = "queue";
+
+function setYtPanelMode(mode) {
+  ytPanelMode = mode === "search" ? "search" : "queue";
+  $("ytTabSearch")?.classList.toggle("active", ytPanelMode === "search");
+  $("ytTabQueue")?.classList.toggle("active", ytPanelMode === "queue");
+  $("ytTabSearch")?.setAttribute("aria-selected", String(ytPanelMode === "search"));
+  $("ytTabQueue")?.setAttribute("aria-selected", String(ytPanelMode === "queue"));
+  if ($("ytSearchResults")) $("ytSearchResults").hidden = ytPanelMode !== "search";
+  if ($("ytSavedList")) $("ytSavedList").hidden = ytPanelMode !== "queue";
+}
+
+function renderYtSearchResults() {
+  const host = $("ytSearchResults");
+  if (!host) return;
+  host.replaceChildren();
+  if (!ytSearchItems.length) {
+    host.innerHTML = `<div class="yt-empty">Search any song name, remix, or artist above to play on Deck A or Deck B.</div>`;
+    return;
+  }
+  ytSearchItems.forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "yt-saved-item";
+    const safeTitle = PhaseCore.escapeHtml(item.title);
+    const safeArtist = PhaseCore.escapeHtml(item.artist || "YouTube");
+    const safeDur = PhaseCore.escapeHtml(item.duration || "");
+    row.innerHTML = `
+      <img src="/api/youtube/thumb?id=${encodeURIComponent(item.id)}" alt="" onerror="this.src='/icon.png'">
+      <div style="min-width:0">
+        <strong>${safeTitle}</strong>
+        <small>${safeArtist}${safeDur ? " · " + safeDur : ""}</small>
+      </div>
+      <div class="yt-item-btns">
+        <button type="button" data-yt-play-a title="Play on Deck A">A</button>
+        <button type="button" data-yt-play-b title="Play on Deck B">B</button>
+        <button type="button" class="yt-add-btn" data-yt-q title="Add to Mix Queue">+Q</button>
+      </div>
+    `;
+    row.querySelector("[data-yt-play-a]").onclick = () => resolveAndLoadYouTube(item.id, "0");
+    row.querySelector("[data-yt-play-b]").onclick = () => resolveAndLoadYouTube(item.id, "1");
+    row.querySelector("[data-yt-q]").onclick = () => {
+      ytSavedItems = [{ id: item.id, title: item.title, artist: item.artist }, ...ytSavedItems.filter((x) => x.id !== item.id)];
+      saveYtList();
+      renderYtSavedList();
+      if ($("ytStatusText")) $("ytStatusText").textContent = `Saved "${item.title}" to Queue`;
+    };
+    host.append(row);
+  });
+}
+
+async function searchYouTubeSongs(rawQuery) {
+  const q = String(rawQuery || "").trim();
+  const statusEl = $("ytStatusText");
+  if (!q) {
+    if (statusEl) statusEl.textContent = "Enter a song name or artist to search.";
+    $("ytSearchInput")?.focus();
+    return;
+  }
+  setYtPanelMode("search");
+  if (statusEl) statusEl.textContent = `Searching "${q}"…`;
+  try {
+    const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      if (statusEl) statusEl.textContent = data.error || "Search unavailable";
+      return;
+    }
+    ytSearchItems = Array.isArray(data.results) ? data.results : [];
+    renderYtSearchResults();
+    if (statusEl) statusEl.textContent = `${ytSearchItems.length} result${ytSearchItems.length === 1 ? "" : "s"} found`;
+  } catch (err) {
+    if (statusEl) statusEl.textContent = "Search failed: " + err.message;
+  }
+}
+
+$("ytTabSearch")?.addEventListener("click", () => setYtPanelMode("search"));
+$("ytTabQueue")?.addEventListener("click", () => setYtPanelMode("queue"));
+$("ytSearchBtn")?.addEventListener("click", () => searchYouTubeSongs($("ytSearchInput")?.value));
+$("ytSearchInput")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("ytSearchBtn")?.click();
+});
+
 $("ytLoadBtn").onclick = () => {
   const val = $("ytUrlInput").value.trim();
   if (!val) {
@@ -884,6 +1003,8 @@ $("ytPlayB").onclick = () => decks[1]?.track?.youtubeId && (decks[1].node ? deck
 $("ytClearA").onclick = () => window.PhaseYouTubeBridge.clearDeck(0);
 $("ytClearB").onclick = () => window.PhaseYouTubeBridge.clearDeck(1);
 renderYtSavedList();
+renderYtSearchResults();
+setYtPanelMode("queue");
 window.PhaseYouTubeBridge.syncPlayState();
 
 /* ── 9. FX & Live Studio Page (XY Filter+FX Pads + FX Toggles + Stems + Embedded Sampler) ── */
@@ -990,6 +1111,261 @@ $("fxResetAllBtn").onclick = () => {
   syncFxStudioStems();
 };
 
+/* ── 9b. 10-Band Equalizer & Per-Deck Studio Reverb Controller (Persisted) ── */
+const EQ_REV_STORAGE_KEY = "phase_eq_reverb_v1";
+const EQ_BAND_LABELS = ["31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"];
+
+function defaultEqRevState() {
+  return [0, 1].map(() => ({
+    eqEnabled: true,
+    eqPreset: "flat",
+    bands: PhaseCore.clampTenBandEq([]),
+    revPreset: "club",
+    reverb: PhaseCore.computeReverbParams({ enabled: true, decaySec: 1.35, preDelayMs: 18, dampHz: 5400, mix: 0 }),
+  }));
+}
+
+function loadEqRevPrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(EQ_REV_STORAGE_KEY) || "null");
+    if (Array.isArray(raw) && raw.length === 2) {
+      return [0, 1].map((i) => ({
+        eqEnabled: raw[i]?.eqEnabled !== false,
+        eqPreset: String(raw[i]?.eqPreset || "flat"),
+        bands: PhaseCore.clampTenBandEq(raw[i]?.bands),
+        revPreset: String(raw[i]?.revPreset || "club"),
+        reverb: PhaseCore.computeReverbParams(raw[i]?.reverb || {}),
+      }));
+    }
+  } catch {}
+  return defaultEqRevState();
+}
+
+let eqRevState = loadEqRevPrefs();
+
+function saveEqRevPrefs() {
+  try {
+    localStorage.setItem(EQ_REV_STORAGE_KEY, JSON.stringify(eqRevState));
+  } catch {}
+}
+
+function pushEqRevToDecks() {
+  [0, 1].forEach((idx) => {
+    const d = decks[idx];
+    const st = eqRevState[idx];
+    if (!d || !st) return;
+    d.setTenBandAll?.(st.bands);
+    d.setTenBandEnabled?.(st.eqEnabled);
+    d.setReverb?.(st.reverb);
+  });
+}
+
+function formatDbShort(v) {
+  const n = Math.round(Number(v) * 10) / 10;
+  return (n > 0 ? "+" : "") + n.toFixed(n % 1 === 0 ? 0 : 1);
+}
+
+function buildEqBank(deckIdx) {
+  const host = $(deckIdx === 0 ? "eqBankA" : "eqBankB");
+  if (!host) return;
+  host.replaceChildren();
+  const st = eqRevState[deckIdx];
+  EQ_BAND_LABELS.forEach((hzLabel, bandIdx) => {
+    const col = document.createElement("div");
+    col.className = "eq-band-col";
+
+    const dbReadout = document.createElement("span");
+    dbReadout.className = "eq-band-db";
+    dbReadout.dataset.eqReadout = String(bandIdx);
+    dbReadout.textContent = formatDbShort(st.bands[bandIdx]);
+
+    const wrap = document.createElement("div");
+    wrap.className = "eq-band-slider-wrap";
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.className = "eq-band-slider";
+    slider.min = "-12";
+    slider.max = "12";
+    slider.step = "0.5";
+    slider.value = String(st.bands[bandIdx]);
+    slider.dataset.eqSlider = String(bandIdx);
+    slider.setAttribute("aria-label", `Deck ${deckName(deckIdx)} ${hzLabel} Hz EQ`);
+    slider.title = `${hzLabel} Hz: drag or double-click to flatten (0 dB)`;
+
+    slider.oninput = (e) => {
+      const val = Number(e.target.value);
+      eqRevState[deckIdx].bands[bandIdx] = val;
+      eqRevState[deckIdx].eqPreset = "custom";
+      dbReadout.textContent = formatDbShort(val);
+      const pSel = $(deckIdx === 0 ? "eqPresetA" : "eqPresetB");
+      if (pSel) pSel.value = "custom";
+      decks[deckIdx]?.setTenBandEq?.(bandIdx, val);
+      saveEqRevPrefs();
+    };
+    slider.ondblclick = () => {
+      slider.value = "0";
+      eqRevState[deckIdx].bands[bandIdx] = 0;
+      eqRevState[deckIdx].eqPreset = "custom";
+      dbReadout.textContent = "0";
+      decks[deckIdx]?.setTenBandEq?.(bandIdx, 0);
+      saveEqRevPrefs();
+    };
+
+    const hz = document.createElement("span");
+    hz.className = "eq-band-hz";
+    hz.textContent = hzLabel;
+
+    wrap.append(slider);
+    col.append(dbReadout, wrap, hz);
+    host.append(col);
+  });
+}
+
+function syncEqPageUi() {
+  [0, 1].forEach((idx) => {
+    const s = idx === 0 ? "A" : "B";
+    const st = eqRevState[idx];
+    const bank = $(`eqBank${s}`);
+    if (bank) {
+      if (!bank.children.length) buildEqBank(idx);
+      bank.querySelectorAll("[data-eq-slider]").forEach((inp) => {
+        const bi = Number(inp.dataset.eqSlider);
+        inp.value = String(st.bands[bi]);
+      });
+      bank.querySelectorAll("[data-eq-readout]").forEach((el) => {
+        const bi = Number(el.dataset.eqReadout);
+        el.textContent = formatDbShort(st.bands[bi]);
+      });
+    }
+    const pSel = $(`eqPreset${s}`);
+    if (pSel) pSel.value = st.eqPreset || "custom";
+    const eqBtn = $(`eqBypass${s}`);
+    if (eqBtn) {
+      eqBtn.classList.toggle("on", !!st.eqEnabled);
+      eqBtn.setAttribute("aria-pressed", String(!!st.eqEnabled));
+      eqBtn.textContent = st.eqEnabled ? "EQ ON" : "BYPASS";
+    }
+
+    const r = st.reverb;
+    const revPresetSel = $(`revPreset${s}`);
+    if (revPresetSel && st.revPreset) revPresetSel.value = st.revPreset;
+    const revBtn = $(`revEnable${s}`);
+    if (revBtn) {
+      revBtn.classList.toggle("on", !!r.enabled);
+      revBtn.setAttribute("aria-pressed", String(!!r.enabled));
+      revBtn.textContent = r.enabled ? "REV ON" : "BYPASS";
+    }
+    if ($(`revMix${s}`)) $(`revMix${s}`).value = String(r.mix);
+    if ($(`revMixVal${s}`)) $(`revMixVal${s}`).textContent = `${Math.round(r.mix * 100)}%`;
+    if ($(`revDecay${s}`)) $(`revDecay${s}`).value = String(r.decaySec);
+    if ($(`revDecayVal${s}`)) $(`revDecayVal${s}`).textContent = `${r.decaySec.toFixed(2)}s`;
+    if ($(`revPre${s}`)) $(`revPre${s}`).value = String(r.preDelayMs);
+    if ($(`revPreVal${s}`)) $(`revPreVal${s}`).textContent = `${r.preDelayMs}ms`;
+    if ($(`revDamp${s}`)) $(`revDamp${s}`).value = String(r.dampHz);
+    if ($(`revDampVal${s}`)) $(`revDampVal${s}`).textContent = `${(r.dampHz / 1000).toFixed(1)}k`;
+  });
+}
+
+function resetEqForDeck(idx) {
+  eqRevState[idx].bands = PhaseCore.clampTenBandEq([]);
+  eqRevState[idx].eqEnabled = true;
+  eqRevState[idx].eqPreset = "flat";
+  pushEqRevToDecks();
+  saveEqRevPrefs();
+  syncEqPageUi();
+}
+
+function resetReverbForDeck(idx) {
+  eqRevState[idx].revPreset = "club";
+  eqRevState[idx].reverb = PhaseCore.computeReverbParams({ enabled: true, decaySec: 1.35, preDelayMs: 18, dampHz: 5400, mix: 0 });
+  pushEqRevToDecks();
+  saveEqRevPrefs();
+  syncEqPageUi();
+}
+
+function resetAllEqAndReverbs() {
+  eqRevState = defaultEqRevState();
+  pushEqRevToDecks();
+  saveEqRevPrefs();
+  syncEqPageUi();
+  status("Reset 10-band EQ and Reverbs on Deck A & Deck B.");
+}
+
+[0, 1].forEach((idx) => {
+  const s = idx === 0 ? "A" : "B";
+  buildEqBank(idx);
+
+  $(`eqPreset${s}`)?.addEventListener("change", (e) => {
+    const pName = e.target.value;
+    const presetArr = PhaseCore.EQ_PRESETS?.[pName];
+    if (!presetArr) return;
+    eqRevState[idx].eqPreset = pName;
+    eqRevState[idx].bands = PhaseCore.clampTenBandEq(presetArr);
+    pushEqRevToDecks();
+    saveEqRevPrefs();
+    syncEqPageUi();
+  });
+
+  $(`eqBypass${s}`)?.addEventListener("click", () => {
+    eqRevState[idx].eqEnabled = !eqRevState[idx].eqEnabled;
+    pushEqRevToDecks();
+    saveEqRevPrefs();
+    syncEqPageUi();
+  });
+
+  $(`eqReset${s}`)?.addEventListener("click", () => resetEqForDeck(idx));
+
+  $(`revPreset${s}`)?.addEventListener("change", (e) => {
+    const pName = e.target.value;
+    const rp = PhaseCore.REVERB_PRESETS?.[pName];
+    if (!rp) return;
+    eqRevState[idx].revPreset = pName;
+    eqRevState[idx].reverb = PhaseCore.computeReverbParams({ ...rp, enabled: true });
+    pushEqRevToDecks();
+    saveEqRevPrefs();
+    syncEqPageUi();
+  });
+
+  $(`revEnable${s}`)?.addEventListener("click", () => {
+    eqRevState[idx].reverb.enabled = !eqRevState[idx].reverb.enabled;
+    pushEqRevToDecks();
+    saveEqRevPrefs();
+    syncEqPageUi();
+  });
+
+  $(`revReset${s}`)?.addEventListener("click", () => resetReverbForDeck(idx));
+
+  const bindRevInput = (domId, prop) => {
+    $(domId)?.addEventListener("input", (e) => {
+      eqRevState[idx].reverb = PhaseCore.computeReverbParams({
+        ...eqRevState[idx].reverb,
+        [prop]: Number(e.target.value),
+      });
+      pushEqRevToDecks();
+      saveEqRevPrefs();
+      syncEqPageUi();
+    });
+  };
+  bindRevInput(`revMix${s}`, "mix");
+  bindRevInput(`revDecay${s}`, "decaySec");
+  bindRevInput(`revPre${s}`, "preDelayMs");
+  bindRevInput(`revDamp${s}`, "dampHz");
+});
+
+$("eqResetAllBtn")?.addEventListener("click", () => {
+  [0, 1].forEach(resetEqForDeck);
+  status("10-band EQ flattened on both decks.");
+});
+$("revResetAllBtn")?.addEventListener("click", () => {
+  [0, 1].forEach(resetReverbForDeck);
+  status("Studio Reverbs reset on both decks.");
+});
+$("eqRevResetAllBtn")?.addEventListener("click", resetAllEqAndReverbs);
+
+pushEqRevToDecks();
+syncEqPageUi();
+
 /* ── 10. Customizable Layout Studio (Persisted) ── */
 const LAYOUT_STORAGE_KEY = "phase_layout_prefs_v1";
 const DEFAULT_LAYOUT = {
@@ -1000,6 +1376,7 @@ const DEFAULT_LAYOUT = {
   showPlatterArt: true,
   showRowArt: true,
   showTelemetry: true,
+  showCardHandles: true,
   skin: "Phase Dark",
   platterSize: "standard",
   fontScale: "1",
@@ -1027,6 +1404,7 @@ function applyLayoutPrefs() {
   phaseRoot.classList.toggle("is-hide-platter-art", !layoutPrefs.showPlatterArt);
   phaseRoot.classList.toggle("is-hide-row-art", !layoutPrefs.showRowArt);
   phaseRoot.classList.toggle("is-hide-telemetry", !layoutPrefs.showTelemetry);
+  phaseRoot.classList.toggle("is-hide-card-handles", layoutPrefs.showCardHandles === false);
 
   if (layoutPrefs.skin && S("skin") !== layoutPrefs.skin) {
     window.PhaseSettings.set("skin", layoutPrefs.skin);
@@ -1045,10 +1423,13 @@ function applyLayoutPrefs() {
   $("layShowPlatterArt").checked = !!layoutPrefs.showPlatterArt;
   $("layShowRowArt").checked = !!layoutPrefs.showRowArt;
   $("layShowTelemetry").checked = !!layoutPrefs.showTelemetry;
+  if ($("layShowCardHandles")) $("layShowCardHandles").checked = layoutPrefs.showCardHandles !== false;
   $("laySkinSelect").value = layoutPrefs.skin;
   $("layPlatterSize").value = layoutPrefs.platterSize;
   $("layFontScale").value = layoutPrefs.fontScale;
   $("layWaveSize").value = layoutPrefs.waveSize;
+
+  if (typeof applyAllCardPrefs === "function") applyAllCardPrefs();
 
   try {
     localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(layoutPrefs));
@@ -1072,6 +1453,7 @@ $("layShowCarousel").onchange = (e) => { layoutPrefs.showCarousel = e.target.che
 $("layShowPlatterArt").onchange = (e) => { layoutPrefs.showPlatterArt = e.target.checked; applyLayoutPrefs(); };
 $("layShowRowArt").onchange = (e) => { layoutPrefs.showRowArt = e.target.checked; applyLayoutPrefs(); };
 $("layShowTelemetry").onchange = (e) => { layoutPrefs.showTelemetry = e.target.checked; applyLayoutPrefs(); };
+$("layShowCardHandles")?.addEventListener("change", (e) => { layoutPrefs.showCardHandles = e.target.checked; applyLayoutPrefs(); });
 $("laySkinSelect").onchange = (e) => { layoutPrefs.skin = e.target.value; applyLayoutPrefs(); };
 $("layPlatterSize").onchange = (e) => { layoutPrefs.platterSize = e.target.value; applyLayoutPrefs(); };
 $("layFontScale").onchange = (e) => { layoutPrefs.fontScale = e.target.value; applyLayoutPrefs(); };
@@ -1081,6 +1463,317 @@ $("layoutResetBtn").onclick = () => {
   applyLayoutPrefs();
 };
 
+/* ── 10b. Universal Resizable & Customizable Card Engine ── */
+const CARD_PREFS_KEY = "phase_card_prefs_v1";
+function loadCardPrefs() {
+  try {
+    return JSON.parse(localStorage.getItem(CARD_PREFS_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+let cardPrefs = loadCardPrefs();
+let activePopoverCardId = null;
+
+function saveCardPrefs() {
+  try {
+    localStorage.setItem(CARD_PREFS_KEY, JSON.stringify(cardPrefs));
+  } catch {}
+}
+
+function getCardPref(id) {
+  return cardPrefs[id] || {};
+}
+
+function setCardPref(id, patch) {
+  const merged = PhaseCore.clampCardDimensions({ ...getCardPref(id), ...patch });
+  cardPrefs[id] = merged;
+  saveCardPrefs();
+  applyAllCardPrefs();
+}
+
+function resetSingleCardPref(id) {
+  delete cardPrefs[id];
+  saveCardPrefs();
+  applyAllCardPrefs();
+}
+
+function applyAllCardPrefs() {
+  const perfSlots = {
+    standard: ["deckA", "mixer", "deckB"],
+    reverse: ["deckB", "mixer", "deckA"],
+    "mixer-left": ["mixer", "deckA", "deckB"],
+    "mixer-right": ["deckA", "deckB", "mixer"],
+  }[layoutPrefs.order || "standard"] || ["deckA", "mixer", "deckB"];
+
+  const baseWeight = (id) => (id === "mixer" ? 392 : 640);
+  perfSlots.forEach((id, i) => {
+    const scale = getCardPref(id).widthScale ?? 1;
+    phaseRoot.style.setProperty(`--perf-col-${i + 1}`, `${Math.round(baseWeight(id) * scale)}fr`);
+  });
+
+  const cScale = getCardPref("carousel").widthScale ?? 1;
+  const bScale = getCardPref("browser").widthScale ?? 1;
+  phaseRoot.style.setProperty("--col-carousel", `${Math.round(610 * cScale)}fr`);
+  phaseRoot.style.setProperty("--col-browser", `${Math.round(1062 * bScale)}fr`);
+
+  const ytDeckScale = Math.min(1.05, Math.max(getCardPref("ytDeckA").widthScale ?? 1, getCardPref("ytDeckB").widthScale ?? 1));
+  const ytQueueScale = getCardPref("ytQueue").widthScale ?? 1;
+  const ytPct = Math.max(20, Math.min(50, Math.round(40 * ytDeckScale)));
+  phaseRoot.style.setProperty("--col-yt-decks", `${ytPct}%`);
+  phaseRoot.style.setProperty("--col-yt-queue", `${(1.38 * ytQueueScale).toFixed(2)}fr`);
+
+  phaseRoot.style.setProperty("--col-eq-a", `${(1 * (getCardPref("eqDeckA").widthScale ?? 1)).toFixed(2)}fr`);
+  phaseRoot.style.setProperty("--col-eq-b", `${(1 * (getCardPref("eqDeckB").widthScale ?? 1)).toFixed(2)}fr`);
+
+  phaseRoot.style.setProperty("--col-fx-a", `${(1 * (getCardPref("fxPadA").widthScale ?? 1)).toFixed(2)}fr`);
+  phaseRoot.style.setProperty("--col-fx-b", `${(1 * (getCardPref("fxPadB").widthScale ?? 1)).toFixed(2)}fr`);
+  phaseRoot.style.setProperty("--col-fx-sampler", `${(1.1 * (getCardPref("fxSampler").widthScale ?? 1)).toFixed(2)}fr`);
+
+  const ovH = getCardPref("overview").heightPx;
+  const dkH = Math.max(getCardPref("deckA").heightPx || 0, getCardPref("deckB").heightPx || 0, getCardPref("mixer").heightPx || 0);
+  const lbH = Math.max(getCardPref("carousel").heightPx || 0, getCardPref("browser").heightPx || 0);
+  if (ovH) phaseRoot.style.setProperty("--row-waves", `${ovH}fr`);
+  else phaseRoot.style.removeProperty("--row-waves");
+  if (dkH) phaseRoot.style.setProperty("--row-decks", `${dkH}fr`);
+  else phaseRoot.style.removeProperty("--row-decks");
+  if (lbH) phaseRoot.style.setProperty("--row-lib", `${lbH}fr`);
+  else phaseRoot.style.removeProperty("--row-lib");
+
+  document.querySelectorAll("[data-card-id]").forEach((el) => {
+    const id = el.dataset.cardId;
+    const pref = getCardPref(id);
+    el.classList.toggle("card-compact", !!pref.compact);
+    el.classList.toggle("card-user-hidden", !!pref.hidden);
+    if (pref.accent) el.dataset.cardAccent = pref.accent;
+    else delete el.dataset.cardAccent;
+
+    const isRootRowCard = ["overview", "deckA", "mixer", "deckB", "carousel", "browser"].includes(id);
+    if (!isRootRowCard) {
+      if (pref.heightPx) {
+        el.style.minHeight = `${pref.heightPx}px`;
+        if (el.classList.contains("yt-deck-slot")) el.style.flex = `0 0 ${pref.heightPx}px`;
+      } else {
+        el.style.minHeight = "";
+        if (el.classList.contains("yt-deck-slot")) el.style.flex = "";
+      }
+      if (el.classList.contains("layout-card") && pref.widthScale && pref.widthScale > 1.25) {
+        el.style.gridColumn = "span 2";
+      } else if (el.classList.contains("layout-card")) {
+        el.style.gridColumn = "";
+      }
+    }
+  });
+
+  renderLayoutCardManager();
+}
+
+function renderLayoutCardManager() {
+  const mgr = $("layoutCardManager");
+  if (!mgr) return;
+  mgr.replaceChildren();
+  document.querySelectorAll("[data-card-id]").forEach((el) => {
+    const id = el.dataset.cardId;
+    const label = el.dataset.cardLabel || id;
+    const pref = getCardPref(id);
+    const row = document.createElement("div");
+    row.className = "card-mgr-item";
+    const title = document.createElement("span");
+    title.textContent = label;
+    const btnWrap = document.createElement("div");
+    btnWrap.style.display = "flex";
+    btnWrap.style.gap = "4px";
+    const visBtn = document.createElement("button");
+    visBtn.type = "button";
+    visBtn.className = pref.hidden ? "off" : "";
+    visBtn.textContent = pref.hidden ? "Show" : "Hide";
+    visBtn.onclick = () => setCardPref(id, { hidden: !pref.hidden });
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.textContent = "Edit";
+    editBtn.onclick = (ev) => openCardPopover(id, ev.currentTarget);
+    btnWrap.append(visBtn, editBtn);
+    row.append(title, btnWrap);
+    mgr.append(row);
+  });
+}
+
+function openCardPopover(cardId, anchorEl) {
+  const pop = $("cardCustomizePopover");
+  const target = document.querySelector(`[data-card-id="${cardId}"]`);
+  if (!pop || !target) return;
+  activePopoverCardId = cardId;
+  const pref = getCardPref(cardId);
+  $("cardPopTitle").textContent = target.dataset.cardLabel || cardId;
+  const wScale = pref.widthScale ?? 1;
+  $("cardPopWidth").value = String(wScale);
+  $("cardPopWVal").textContent = `${Math.round(wScale * 100)}%`;
+  const hasH = typeof pref.heightPx === "number" && pref.heightPx > 0;
+  $("cardPopAutoHeight").checked = !hasH;
+  $("cardPopHeight").disabled = !hasH;
+  $("cardPopHeight").value = String(hasH ? pref.heightPx : Math.round(target.getBoundingClientRect().height || 240));
+  $("cardPopHVal").textContent = hasH ? `${pref.heightPx}px` : "Auto";
+  $("cardPopCompact").checked = !!pref.compact;
+  $("cardPopAccent").value = pref.accent || "";
+  $("cardPopHide").textContent = pref.hidden ? "Show Card" : "Hide Card";
+
+  pop.hidden = false;
+  const r = anchorEl.getBoundingClientRect();
+  const left = Math.max(8, Math.min(window.innerWidth - 260, r.right - 248));
+  const top = Math.max(8, Math.min(window.innerHeight - 280, r.top - 260));
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
+function attachCardHandles() {
+  document.querySelectorAll("[data-card-id]").forEach((el) => {
+    const id = el.dataset.cardId;
+    if (el.querySelector(":scope > .card-resize-handle")) return;
+
+    const cfg = document.createElement("button");
+    cfg.type = "button";
+    cfg.className = "card-cfg-btn";
+    cfg.textContent = "⚙";
+    cfg.title = `Customize ${el.dataset.cardLabel || id} card`;
+    cfg.setAttribute("aria-label", `Customize ${el.dataset.cardLabel || id} card`);
+    cfg.onclick = (e) => {
+      e.stopPropagation();
+      openCardPopover(id, cfg);
+    };
+
+    const grip = document.createElement("button");
+    grip.type = "button";
+    grip.className = "card-resize-handle";
+    grip.textContent = "⤡";
+    grip.title = `Drag to resize ${el.dataset.cardLabel || id} (double-click to reset)`;
+    grip.setAttribute("aria-label", `Resize ${el.dataset.cardLabel || id} card`);
+
+    grip.ondblclick = (e) => {
+      e.stopPropagation();
+      resetSingleCardPref(id);
+      status(`Reset ${el.dataset.cardLabel || id} size.`);
+    };
+
+    grip.onpointerdown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      grip.setPointerCapture(e.pointerId);
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const rect = el.getBoundingClientRect();
+      const baseScale = getCardPref(id).widthScale ?? 1;
+      const baseH = getCardPref(id).heightPx || Math.max(120, Math.round(rect.height));
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const nextScale = baseScale + dx / Math.max(220, rect.width);
+        const nextH = baseH + dy;
+        setCardPref(id, { widthScale: nextScale, heightPx: nextH });
+      };
+      const onUp = () => {
+        grip.removeEventListener("pointermove", onMove);
+        grip.removeEventListener("pointerup", onUp);
+        grip.removeEventListener("pointercancel", onUp);
+      };
+      grip.addEventListener("pointermove", onMove);
+      grip.addEventListener("pointerup", onUp);
+      grip.addEventListener("pointercancel", onUp);
+    };
+
+    el.append(cfg, grip);
+  });
+}
+
+$("cardPopClose")?.addEventListener("click", () => { $("cardCustomizePopover").hidden = true; });
+$("cardPopWidth")?.addEventListener("input", (e) => {
+  if (!activePopoverCardId) return;
+  const val = Number(e.target.value);
+  $("cardPopWVal").textContent = `${Math.round(val * 100)}%`;
+  setCardPref(activePopoverCardId, { widthScale: val });
+});
+$("cardPopAutoHeight")?.addEventListener("change", (e) => {
+  if (!activePopoverCardId) return;
+  const auto = e.target.checked;
+  $("cardPopHeight").disabled = auto;
+  if (auto) {
+    $("cardPopHVal").textContent = "Auto";
+    setCardPref(activePopoverCardId, { heightPx: null });
+  } else {
+    const h = Number($("cardPopHeight").value || 240);
+    $("cardPopHVal").textContent = `${h}px`;
+    setCardPref(activePopoverCardId, { heightPx: h });
+  }
+});
+$("cardPopHeight")?.addEventListener("input", (e) => {
+  if (!activePopoverCardId || $("cardPopAutoHeight")?.checked) return;
+  const h = Number(e.target.value);
+  $("cardPopHVal").textContent = `${h}px`;
+  setCardPref(activePopoverCardId, { heightPx: h });
+});
+$("cardPopCompact")?.addEventListener("change", (e) => {
+  if (activePopoverCardId) setCardPref(activePopoverCardId, { compact: e.target.checked });
+});
+$("cardPopAccent")?.addEventListener("change", (e) => {
+  if (activePopoverCardId) setCardPref(activePopoverCardId, { accent: e.target.value });
+});
+$("cardPopHide")?.addEventListener("click", () => {
+  if (!activePopoverCardId) return;
+  const cur = !!getCardPref(activePopoverCardId).hidden;
+  setCardPref(activePopoverCardId, { hidden: !cur });
+  $("cardCustomizePopover").hidden = true;
+});
+$("cardPopReset")?.addEventListener("click", () => {
+  if (!activePopoverCardId) return;
+  resetSingleCardPref(activePopoverCardId);
+  $("cardCustomizePopover").hidden = true;
+});
+$("cardsResetAllBtn")?.addEventListener("click", () => {
+  cardPrefs = {};
+  saveCardPrefs();
+  applyAllCardPrefs();
+  status("All card sizes & custom styles reset.");
+});
+$("resetLayoutOnlyBtn")?.addEventListener("click", () => {
+  layoutPrefs = { ...DEFAULT_LAYOUT };
+  applyLayoutPrefs();
+  status("Console layout & skin reset to default.");
+});
+$("resetKeymapOnlyBtn")?.addEventListener("click", () => {
+  resetKeymapDefaults("All keyboard shortcuts reset to defaults.");
+});
+$("resetEqReverbOnlyBtn")?.addEventListener("click", resetAllEqAndReverbs);
+$("resetSettingsOnlyBtn")?.addEventListener("click", () => {
+  window.PhaseSettings.resetAll();
+  if ($("settingsSearch")) $("settingsSearch").value = "";
+  renderSettingsTabs();
+  renderSettingsBody();
+  status("All Phase Settings restored to defaults.");
+});
+$("workspaceFactoryResetBtn")?.addEventListener("click", () => {
+  cardPrefs = {};
+  saveCardPrefs();
+  layoutPrefs = { ...DEFAULT_LAYOUT };
+  applyLayoutPrefs();
+  resetKeymapDefaults("Workspace defaults restored.");
+  resetAllEqAndReverbs();
+  window.PhaseSettings.resetAll();
+  if ($("settingsSearch")) $("settingsSearch").value = "";
+  renderSettingsTabs();
+  renderSettingsBody();
+  $("fxResetAllBtn")?.click();
+  setMasterVolume(0.85, false);
+  instantUnmute();
+  status("Factory reset complete: workspace cards, layout, keys, EQ/Reverb, and preferences restored.");
+});
+document.addEventListener("pointerdown", (e) => {
+  const pop = $("cardCustomizePopover");
+  if (pop && !pop.hidden && !pop.contains(e.target) && !e.target.closest?.(".card-cfg-btn")) {
+    pop.hidden = true;
+  }
+});
+
+attachCardHandles();
 applyLayoutPrefs();
 
 /* ── 11. Live Video Mixing + Lenlu Logo Visualizer inside #karaoke ── */
@@ -1183,7 +1876,16 @@ function drawVideoMixer() {
     g.drawImage(logoImg, w - 58, 16, 42, 42);
   }
 }
-setInterval(drawVideoMixer, 45);
+
+let lastVideoTs = 0;
+function videoLoop(ts) {
+  if (!document.hidden && $("karaoke")?.open && ts - lastVideoTs >= 40) {
+    lastVideoTs = ts;
+    drawVideoMixer();
+  }
+  requestAnimationFrame(videoLoop);
+}
+requestAnimationFrame(videoLoop);
 
 /* ── 12. Full Settings Studio Modal ── */
 let activeSettingsTab = window.PhaseSettings.CATEGORIES[0].id;
@@ -1267,7 +1969,21 @@ function renderSettingsBody() {
 
     const cur = window.PhaseSettings.get(item.key);
     let ctrl;
-    if (item.type === "bool") {
+    if (item.type === "info") {
+      ctrl = document.createElement("span");
+      ctrl.className = "setting-info-pill";
+      ctrl.textContent = String(item.def || "");
+    } else if (item.type === "action") {
+      ctrl = document.createElement("button");
+      ctrl.type = "button";
+      ctrl.className = "setting-action-btn";
+      ctrl.textContent = item.buttonLabel || "Open";
+      ctrl.onclick = () => {
+        $("settingsDialog").close();
+        if (item.actionId === "openKeymap") openKeymapModal();
+        else if (item.actionId === "openLayoutReset") switchWorkspacePage("Layout");
+      };
+    } else if (item.type === "bool") {
       ctrl = document.createElement("input");
       ctrl.type = "checkbox";
       ctrl.checked = !!cur;
@@ -1330,23 +2046,23 @@ $("brand").onclick = () => {
     aboutBuilt = true;
     DeckPro.outline(
       "outlineHost",
-      "Phase · Quick Capabilities",
+      "Phase · Built by Arunesh · Lenlu Groups",
       [
         "Drag & Drop Decks",
         "- Drag cover art or library rows onto Deck A / B",
-        "Ad-Free YouTube",
-        "- Open YouTube page to mix any link ad-free",
-        "Custom Keys, Layouts & Manual",
-        "- Rebind unique keys, customize panels & read User Manual",
+        "10-Band EQ & Reverbs",
+        "- Dedicated per-deck 10-band EQ & convolution reverbs",
+        "Ad-Free YouTube & Manual",
+        "- Mix YouTube unmuted at 100%, customize cards & shortcuts",
       ],
       (row) => {
         $("about").close();
         if (row <= 1) switchWorkspacePage("Decks");
-        else if (row <= 3) switchWorkspacePage("YouTube");
+        else if (row <= 3) switchWorkspacePage("EQ");
         else switchWorkspacePage("Manual");
       }
     );
-    DeckPro.morphCard("morphHost", "Phase · Lenlu DJ", "Dual-Deck Web Audio Engine Ready");
+    DeckPro.morphCard("morphHost", "Phase · Lenlu DJ", "Developed by Arunesh · Lenlu Groups");
   }
 };
 $("aboutOpenManualBtn")?.addEventListener("click", () => {

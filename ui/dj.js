@@ -29,18 +29,21 @@ limiter.connect(ceiling);
 ceiling.connect(ctx.destination);
 ceiling.connect(capture);
 
-// Synthetic shared Reverb impulse for Deck FX
-const reverbBuffer = (() => {
-  const len = ctx.sampleRate * 1.4;
+function buildReverbImpulseBuffer(decaySec = 1.4) {
+  const dur = Math.max(0.2, Math.min(4.5, Number(decaySec) || 1.4));
+  const len = Math.max(1024, Math.floor(ctx.sampleRate * dur));
   const buf = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const data = buf.getChannelData(ch);
     for (let i = 0; i < len; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4);
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.35);
     }
   }
   return buf;
-})();
+}
+
+// Synthetic shared Reverb impulse for Deck FX
+const reverbBuffer = buildReverbImpulseBuffer(1.4);
 
 // Warm analog overdrive / crunch curve for Deck FX
 const driveCurve = (() => {
@@ -207,17 +210,11 @@ function formatTrackTime(pos, duration) {
   return (useElapsed ? "" : "-") + String(mins).padStart(2, "0") + ":" + secs.toFixed(1).padStart(4, "0");
 }
 
+const APP_START_MS = Date.now();
 function updateHeaderClock() {
   const el = $("hdrClock");
   if (!el) return;
-  const now = new Date();
-  const use12 = S("clockDisplay") === "12h";
-  el.textContent = now.toLocaleTimeString([], {
-    hour12: use12,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  el.textContent = "RUN " + PhaseCore.formatRuntimeHms(Date.now() - APP_START_MS);
 }
 setInterval(updateHeaderClock, 1000);
 updateHeaderClock();
@@ -299,6 +296,8 @@ function createDeck(index) {
   const letter = deckName(index);
   el.className = "deck";
   el.dataset.deck = letter.toLowerCase();
+  el.dataset.cardId = index === 0 ? "deckA" : "deckB";
+  el.dataset.cardLabel = `Deck ${letter}`;
   el.innerHTML = `
     <div class="deck-drop-overlay">Drop Song to Load Deck ${letter}</div>
     <div class="deck-head">
@@ -459,6 +458,16 @@ function createDeck(index) {
     return f;
   });
 
+  const tenBandFreqs = PhaseCore.EQ_BAND_FREQS || [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  const tenBandEq = tenBandFreqs.map((freq, idx) => {
+    const f = ctx.createBiquadFilter();
+    f.type = idx === 0 ? "lowshelf" : idx === tenBandFreqs.length - 1 ? "highshelf" : "peaking";
+    f.frequency.value = freq;
+    f.Q.value = 1.41;
+    f.gain.value = 0;
+    return f;
+  });
+
   const stemBassFilter = ctx.createBiquadFilter();
   stemBassFilter.type = "lowshelf";
   stemBassFilter.frequency.value = 220;
@@ -477,9 +486,24 @@ function createDeck(index) {
   stemInstFilter.type = "highshelf";
   stemInstFilter.frequency.value = 3200;
 
+  // Per-deck dedicated Studio Reverb Rack DSP
+  const deckRevPre = ctx.createDelay(0.2);
+  deckRevPre.delayTime.value = 0.018;
+  const deckRevDamp = ctx.createBiquadFilter();
+  deckRevDamp.type = "lowpass";
+  deckRevDamp.frequency.value = 5400;
+  const deckRevConv = ctx.createConvolver();
+  deckRevConv.buffer = buildReverbImpulseBuffer(1.35);
+  const deckRevWet = ctx.createGain();
+  deckRevWet.gain.value = 0;
+
   eq[0].connect(eq[1]);
   eq[1].connect(eq[2]);
-  eq[2].connect(stemBassFilter);
+  eq[2].connect(tenBandEq[0]);
+  for (let b = 0; b < tenBandEq.length - 1; b++) {
+    tenBandEq[b].connect(tenBandEq[b + 1]);
+  }
+  tenBandEq[tenBandEq.length - 1].connect(stemBassFilter);
   stemBassFilter.connect(stemDrumsFilter);
   stemDrumsFilter.connect(stemVocalFilter);
   stemVocalFilter.connect(stemInstFilter);
@@ -493,12 +517,18 @@ function createDeck(index) {
   filterNode.connect(driveShaper);
   driveShaper.connect(driveGain);
 
+  filterNode.connect(deckRevPre);
+  deckRevPre.connect(deckRevDamp);
+  deckRevDamp.connect(deckRevConv);
+  deckRevConv.connect(deckRevWet);
+
   fxDry.connect(faderGain);
   echoDelay.connect(fxWet);
   conv.connect(fxWet);
   flangerDelay.connect(fxWet);
   driveGain.connect(fxWet);
   fxWet.connect(faderGain);
+  deckRevWet.connect(faderGain);
 
   faderGain.connect(side);
   side.connect(masterMuteGain);
@@ -540,6 +570,9 @@ function createDeck(index) {
     stemsMuted: new Set(),
     level: 0.82,
     crossGain: 0.707,
+    tenBand: PhaseCore.clampTenBandEq([]),
+    tenBandEnabled: true,
+    reverbState: PhaseCore.computeReverbParams({ enabled: true, decaySec: 1.35, preDelayMs: 18, dampHz: 5400, mix: 0 }),
     knobResetters: { eq: [], trim: null, filter: null },
   };
 
@@ -553,6 +586,53 @@ function createDeck(index) {
   const specBars = Array.from(el.querySelectorAll(".tel-spec i"));
 
   const command = (op, a, b = 0) => nativeAudio.command(op, index, a, b);
+
+  function syncTenBandNodes() {
+    tenBandEq.forEach((f, idx) => {
+      const target = d.tenBandEnabled ? d.tenBand[idx] : 0;
+      f.gain.setTargetAtTime(target, ctx.currentTime, 0.015);
+    });
+  }
+
+  let lastImpulseDecay = 1.35;
+  function syncDeckReverbNodes() {
+    const r = d.reverbState;
+    deckRevPre.delayTime.setTargetAtTime(r.preDelayMs / 1000, ctx.currentTime, 0.02);
+    deckRevDamp.frequency.setTargetAtTime(r.dampHz, ctx.currentTime, 0.02);
+    const quantDecay = Math.round(r.decaySec * 10) / 10;
+    if (Math.abs(quantDecay - lastImpulseDecay) >= 0.09) {
+      lastImpulseDecay = quantDecay;
+      deckRevConv.buffer = buildReverbImpulseBuffer(quantDecay);
+    }
+    deckRevWet.gain.setTargetAtTime(r.enabled ? r.mix * 0.85 : 0, ctx.currentTime, 0.02);
+  }
+
+  d.setTenBandEq = (bandIndex, db) => {
+    const next = [...d.tenBand];
+    next[bandIndex] = db;
+    d.tenBand = PhaseCore.clampTenBandEq(next);
+    syncTenBandNodes();
+  };
+  d.setTenBandAll = (bands) => {
+    d.tenBand = PhaseCore.clampTenBandEq(bands);
+    syncTenBandNodes();
+  };
+  d.setTenBandEnabled = (on) => {
+    d.tenBandEnabled = !!on;
+    syncTenBandNodes();
+  };
+  d.setReverb = (patch) => {
+    d.reverbState = PhaseCore.computeReverbParams({ ...d.reverbState, ...patch });
+    syncDeckReverbNodes();
+    return d.reverbState;
+  };
+  d.resetEqAndReverb = () => {
+    d.tenBand = PhaseCore.clampTenBandEq([]);
+    d.tenBandEnabled = true;
+    d.reverbState = PhaseCore.computeReverbParams({ enabled: true, decaySec: 1.35, preDelayMs: 18, dampHz: 5400, mix: 0 });
+    syncTenBandNodes();
+    syncDeckReverbNodes();
+  };
 
   d.setEq = (bandIndex, db) => eq[bandIndex].gain.setTargetAtTime(db, ctx.currentTime, 0.012);
   d.setTrimGain = (db) => trimGain.gain.setTargetAtTime(Math.pow(10, db / 20), ctx.currentTime, 0.012);

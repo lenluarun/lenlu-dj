@@ -9,7 +9,7 @@ import ButtonMorphCard from "pack:MorphCard";
 import elements from "pack:elements";
 import { DJFader } from "pack:fader";
 
-const font = { fontFamily: '"Inter", system-ui, -apple-system, sans-serif' };
+const font = { fontFamily: '"Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, sans-serif' };
 const fill = { width: "100%", height: "100%", minWidth: 0, minHeight: 0 };
 
 function mount(target, element) {
@@ -180,12 +180,12 @@ function makeTrackVisuals(title, artist, accent, kind, sub = "", photoImg = null
 
   g.textAlign = "center";
   g.fillStyle = "#ffffff";
-  g.font = '700 32px "Inter", system-ui, sans-serif';
+  g.font = '700 32px "Plus Jakarta Sans", "DM Sans", system-ui, sans-serif';
   const lines = wrapLines(g, title || "TRACK", 680, 1);
   g.fillText(lines[0] || "TRACK", 404, 684);
 
   g.fillStyle = "rgba(242,242,242,0.84)";
-  g.font = '500 24px "Inter", system-ui, sans-serif';
+  g.font = '500 24px "DM Sans", system-ui, sans-serif';
   const artistLines = wrapLines(g, artist || "LENLU DJ", 680, 1);
   g.fillText(artistLines[0] || "LENLU DJ", 404, 724);
 
@@ -212,7 +212,7 @@ function PhaseShuttle({ labels, selectedIndex = 0, onChange }) {
       selected={selectedIndex + 1}
       font={{ ...font, fontWeight: 600 }}
       style={fill}
-      scale={240}
+      scale={215}
       radius={5}
       cover="glass"
       background="transparent"

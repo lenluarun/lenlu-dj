@@ -117,3 +117,94 @@ test("validateKeymapBinding prevents duplicate keys and allows unique rebinding"
 test("escapeHtml safely escapes markup characters", () => {
   assert.equal(core.escapeHtml(`<script>"a"&'b'</script>`), "&lt;script&gt;&quot;a&quot;&amp;&#39;b&#39;&lt;/script&gt;");
 });
+
+test("parseYouTubeSearchData extracts unique valid video results from HTML or JSON", () => {
+  const fakePayload = {
+    contents: {
+      list: [
+        {
+          videoRenderer: {
+            videoId: "jfKfPfyJRdk",
+            title: { runs: [{ text: "Lofi Hip Hop Radio" }] },
+            ownerText: { runs: [{ text: "Lofi Girl" }] },
+            lengthText: { simpleText: "LIVE" },
+          },
+        },
+        {
+          videoRenderer: {
+            videoId: "jfKfPfyJRdk",
+            title: { simpleText: "Duplicate Should Be Ignored" },
+          },
+        },
+        {
+          videoRenderer: {
+            videoId: "4xDzrJKXOOY",
+            title: { simpleText: "Synthwave Night Drive" },
+            longBylineText: { runs: [{ text: "Synthwave Radio" }] },
+            lengthText: { simpleText: "1:02:14" },
+          },
+        },
+      ],
+    },
+  };
+  const html = `<html><script>var ytInitialData = ${JSON.stringify(fakePayload)};</script></html>`;
+  const parsed = core.parseYouTubeSearchData(html, 10);
+  assert.equal(parsed.length, 2);
+  assert.deepEqual(parsed[0], {
+    id: "jfKfPfyJRdk",
+    title: "Lofi Hip Hop Radio",
+    artist: "Lofi Girl",
+    duration: "LIVE",
+    thumbnailUrl: "/api/youtube/thumb?id=jfKfPfyJRdk",
+  });
+  assert.equal(parsed[1].id, "4xDzrJKXOOY");
+  assert.equal(parsed[1].duration, "1:02:14");
+});
+
+test("clampCardDimensions bounds widthScale, heightPx, compact, hidden, and accent", () => {
+  const res = core.clampCardDimensions({ widthScale: 5, heightPx: 40, compact: 1, hidden: 0, accent: "cyan" });
+  assert.equal(res.widthScale, 1.85);
+  assert.equal(res.heightPx, 92);
+  assert.equal(res.compact, true);
+  assert.equal(res.hidden, false);
+  assert.equal(res.accent, "cyan");
+});
+
+test("formatRuntimeHms formats elapsed runtime in HH:MM:SS cleanly", () => {
+  assert.equal(core.formatRuntimeHms(0), "00:00:00");
+  assert.equal(core.formatRuntimeHms(-500), "00:00:00");
+  assert.equal(core.formatRuntimeHms(65_000), "00:01:05");
+  assert.equal(core.formatRuntimeHms(3661_000), "01:01:01");
+});
+
+test("computeYouTubeEmbedVolume defaults to unmuted 100% and honors mute/fader reductions", () => {
+  const def = core.computeYouTubeEmbedVolume({
+    level: 0.82,
+    crossGain: 0.707,
+    masterRampFactor: 1,
+    masterVolume: 0.85,
+    muted: false,
+  });
+  assert.deepEqual(def, { muted: false, volume: 100 });
+
+  const muted = core.computeYouTubeEmbedVolume({ level: 0.82, crossGain: 0.707, masterVolume: 0.85, muted: true });
+  assert.deepEqual(muted, { muted: true, volume: 0 });
+
+  const halfFader = core.computeYouTubeEmbedVolume({ level: 0.41, crossGain: 0.707, masterVolume: 0.85, muted: false });
+  assert.equal(halfFader.muted, false);
+  assert.equal(halfFader.volume, 50);
+});
+
+test("clampTenBandEq and computeReverbParams bound 10-band EQ and reverb parameters", () => {
+  const eq = core.clampTenBandEq([20, -25, 3.46, "bad"]);
+  assert.equal(eq.length, 10);
+  assert.equal(eq[0], 12);
+  assert.equal(eq[1], -12);
+  assert.equal(eq[2], 3.5);
+  assert.equal(eq[3], 0);
+  assert.equal(eq[9], 0);
+
+  const rev = core.computeReverbParams({ enabled: true, decaySec: 9, preDelayMs: -10, dampHz: 25000, mix: 1.5 });
+  assert.deepEqual(rev, { enabled: true, decaySec: 4.5, preDelayMs: 0, dampHz: 12000, mix: 1 });
+});
+

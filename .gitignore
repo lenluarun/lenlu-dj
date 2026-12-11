@@ -1,5 +1,9 @@
 build/
 dist/
+dist-laptop/
+dist-release/
+release-artifacts/
+src-rust/target/
 *.spec
 build.log
 __pycache__/

@@ -296,5 +296,13 @@ function update() {
   paintMeter(meterRSegs, masterScale * Math.min(1, peaksOut[1] * 0.7 + stereo * 0.45));
 }
 
-setInterval(update, 40);
+let lastFrameTs = 0;
+function loop(ts) {
+  if (!document.hidden && ts - lastFrameTs >= 32) {
+    lastFrameTs = ts;
+    update();
+  }
+  requestAnimationFrame(loop);
+}
 update();
+requestAnimationFrame(loop);

@@ -1,11 +1,23 @@
 import express from "express";
+import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const uiDir = path.join(__dirname, "ui");
+
+function loadPhaseCore() {
+  const code = fs.readFileSync(path.join(uiDir, "phase-core.js"), "utf8");
+  const mod = { exports: {} };
+  const sandbox = { module: mod, exports: mod.exports, globalThis: {} };
+  vm.runInNewContext(code, sandbox);
+  return mod.exports && mod.exports.extractYouTubeId ? mod.exports : sandbox.globalThis.PhaseCore;
+}
+const PhaseCore = loadPhaseCore();
+
 const app = express();
 const port = Number(process.env.PORT) || 3000;
-const uiDir = path.join(__dirname, "ui");
 
 app.use(express.json({ limit: "2mb" }));
 app.use(express.static(uiDir));
@@ -26,34 +38,6 @@ const commandClients = new Set();
 const stateClients = new Set();
 let pendingCommands = [];
 
-function extractYouTubeId(raw) {
-  const s = String(raw || "").trim();
-  if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
-  try {
-    const u = new URL(s.startsWith("http") ? s : "https://" + s);
-    const host = u.hostname.replace(/^www\./, "").toLowerCase();
-    if (host === "youtu.be") {
-      const seg = u.pathname.split("/").filter(Boolean)[0];
-      if (seg && /^[a-zA-Z0-9_-]{11}$/.test(seg)) return seg;
-    }
-    if (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
-      const v = u.searchParams.get("v");
-      if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
-      const parts = u.pathname.split("/").filter(Boolean);
-      for (const p of parts) {
-        if (/^[a-zA-Z0-9_-]{11}$/.test(p) && !["embed", "shorts", "live", "watch"].includes(p)) {
-          return p;
-        }
-      }
-      if (parts.length >= 2 && ["embed", "shorts", "live", "v"].includes(parts[0]) && /^[a-zA-Z0-9_-]{11}$/.test(parts[1])) {
-        return parts[1];
-      }
-    }
-  } catch {}
-  const m = s.match(/(?:v=|\/embed\/|\/shorts\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
-  return m ? m[1] : null;
-}
-
 const resolvedStreamCache = new Map();
 
 app.get("/health", (_req, res) => {
@@ -65,7 +49,7 @@ app.get("/remote", (_req, res) => {
 });
 
 app.get("/api/youtube/thumb", async (req, res) => {
-  const id = extractYouTubeId(req.query.id);
+  const id = PhaseCore.extractYouTubeId(req.query.id);
   if (!id) return res.status(400).send("Invalid YouTube ID");
   for (const variant of ["hqdefault.jpg", "mqdefault.jpg", "default.jpg"]) {
     try {
@@ -84,8 +68,84 @@ app.get("/api/youtube/thumb", async (req, res) => {
   res.sendFile(path.join(uiDir, "icon.png"));
 });
 
+app.get("/api/youtube/search", async (req, res) => {
+  const q = String(req.query.q || "").trim();
+  if (!q) return res.status(400).json({ error: "Enter a song name or artist to search YouTube." });
+
+  const directId = PhaseCore.extractYouTubeId(q);
+  if (directId) {
+    return res.json({
+      query: q,
+      results: [
+        {
+          id: directId,
+          title: `YouTube Link (${directId})`,
+          artist: "Direct Video ID",
+          duration: "LINK",
+          thumbnailUrl: `/api/youtube/thumb?id=${encodeURIComponent(directId)}`,
+        },
+      ],
+    });
+  }
+
+  // Primary: YouTube search page initial data (zero API key required)
+  try {
+    const ytRes = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      signal: AbortSignal.timeout(5500),
+    });
+    if (ytRes.ok) {
+      const html = await ytRes.text();
+      const results = PhaseCore.parseYouTubeSearchData(html, 16);
+      if (results.length > 0) {
+        return res.json({ query: q, results });
+      }
+    }
+  } catch {}
+
+  // Secondary fallback: Piped search mirrors
+  const pipedMirrors = [
+    "https://pipedapi.kavin.rocks",
+    "https://pipedapi.tokhmi.xyz",
+    "https://pipedapi.moomoo.me",
+  ];
+  for (const host of pipedMirrors) {
+    try {
+      const r = await fetch(`${host}/search?q=${encodeURIComponent(q)}&filter=videos`, {
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!r.ok) continue;
+      const data = await r.json();
+      const items = Array.isArray(data?.items) ? data.items : [];
+      const results = items
+        .map((it) => {
+          const id = PhaseCore.extractYouTubeId(it.url || "");
+          if (!id) return null;
+          const dur = typeof it.duration === "number" && it.duration > 0
+            ? `${Math.floor(it.duration / 60)}:${String(it.duration % 60).padStart(2, "0")}`
+            : "LIVE";
+          return {
+            id,
+            title: it.title || `YouTube (${id})`,
+            artist: it.uploaderName || "YouTube Audio",
+            duration: dur,
+            thumbnailUrl: `/api/youtube/thumb?id=${encodeURIComponent(id)}`,
+          };
+        })
+        .filter(Boolean)
+        .slice(0, 16);
+      if (results.length > 0) return res.json({ query: q, results });
+    } catch {}
+  }
+
+  return res.status(502).json({ error: "YouTube search is temporarily unreachable. Try pasting a YouTube link or ID directly." });
+});
+
 app.get("/api/youtube/resolve", async (req, res) => {
-  const id = extractYouTubeId(req.query.url || req.query.id);
+  const id = PhaseCore.extractYouTubeId(req.query.url || req.query.id);
   if (!id) {
     return res.status(400).json({ error: "Please enter a valid YouTube link or 11-character video ID." });
   }

@@ -95,7 +95,7 @@ let carouselPatched = sections[2]
   )
   .replace(
     "const onKeyDown = (e: React.KeyboardEvent) => {",
-    "useEffect(() => {\n        if (typeof p.targetCard === \"number\" && p.targetCard >= 0 && items > 0) {\n            const target = p.targetCard % items\n            if (target !== (s.card % items)) goTo(target)\n        }\n    }, [p.targetCard, items])\n\n    const onKeyDown = (e: React.KeyboardEvent) => {"
+    "useEffect(() => {\n        if (typeof props.targetCard === \"number\" && props.targetCard >= 0 && items > 0) {\n            const target = props.targetCard % items\n            if (target !== (simRef.current.card % items)) goTo(target)\n        }\n    }, [props.targetCard, items])\n\n    const onKeyDown = (e: React.KeyboardEvent) => {"
   );
 
 const modules = {
