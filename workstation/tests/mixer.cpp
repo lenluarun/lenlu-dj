@@ -36,5 +36,21 @@ int main() {
   m.split = false;
   m.cueMix = .5;
   m.route(outputs, 4, 0);
+  Mixer loud;
+  loud.prepare(48000);
+  loud.master = 1;
+  float a = 4, b = -2;
+  float *stereo[]{&a, &b};
+  loud.route(stereo, 2, 0);
+  if (a != 1 || b != -.5f)
+    return 6;
+  for (int n = 0; n < 48000; ++n) {
+    a = b = .5f;
+    loud.route(stereo, 2, 0);
+    if (a != b || a > .5f)
+      return 7;
+  }
+  if (a < .499f)
+    return 8;
   return frame[2] != .75f || frame[3] != .1875f;
 }

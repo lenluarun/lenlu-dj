@@ -110,6 +110,9 @@ enum class Op {
   mid,
   high,
   echo,
+  trim,
+  filter,
+  shift,
   insert,
   wet
 };
@@ -142,12 +145,16 @@ public:
       row.wave->onSeek = [this, i](double v) { submit({Op::seek, i, v}); };
       int band = 0;
       for (auto &control : row.tone) {
-        const auto op =
-            std::array<Op, 4>{Op::bass, Op::mid, Op::high, Op::echo}[band];
-        control.setTextValueSuffix(std::array<juce::String, 4>{
-            " Low", " Mid", " High", " Echo"}[band]);
-        slider(control, 0, band == 3 ? 1 : 2, band == 3 ? 0 : 1,
+        const auto op = std::array<Op, 6>{Op::bass, Op::mid,  Op::high,
+                                          Op::echo, Op::trim, Op::filter}[band];
+        control.setTextValueSuffix(std::array<juce::String, 6>{
+            " Low", " Mid", " High", " Echo", " Trim", " Filter"}[band]);
+        slider(control, band == 5 ? -1 : 0, band == 3 || band == 5 ? 1 : 2,
+               band == 3 || band == 5 ? 0 : 1,
                [this, i, op](double v) { submit({op, i, v}); });
+        control.setTextBoxStyle(juce::Slider::TextBoxRight, false, 82, 22);
+        control.setDoubleClickReturnValue(true,
+                                          band == 3 || band == 5 ? 0. : 1.);
         ++band;
       }
       row.title.setText("Deck " + juce::String(i + 1),
@@ -180,6 +187,26 @@ public:
       show(row.sync);
       show(row.pfl);
       show(row.grid);
+      show(row.gridEdit);
+      row.gridEdit.addItemList({"BPM x2", "BPM /2", "Grid -10 ms",
+                                "Grid +10 ms", "Pitch +/-8%", "Pitch +/-16%",
+                                "Pitch +/-50%"},
+                               1);
+      row.gridEdit.setTextWhenNothingSelected("Grid / pitch");
+      row.gridEdit.onChange = [this, i] {
+        auto &r = rows[i];
+        int id = r.gridEdit.getSelectedId();
+        if (id == 1 || id == 2)
+          r.bpm.setValue(r.bpm.getValue() * (id == 1 ? 2. : .5));
+        else if (id == 3 || id == 4)
+          submit({Op::shift, i, id == 3 ? -10. : 10.});
+        else if (id >= 5) {
+          double range = id == 5 ? 8 : id == 6 ? 16 : 50;
+          r.pitch.setRange(-range, range);
+          submit({Op::pitch, i, 1 + r.pitch.getValue() / 100});
+        }
+        r.gridEdit.setSelectedId(0, juce::dontSendNotification);
+      };
       show(row.quant);
       show(row.jump);
       show(row.bpm);
@@ -208,6 +235,10 @@ public:
              [this, i](double v) { submit({Op::seek, i, v}); });
       slider(row.bpm, 40, 260, 120,
              [this, i](double v) { submit({Op::bpm, i, v}); });
+      row.pitch.setTextValueSuffix("%");
+      row.bpm.setTextValueSuffix(" BPM");
+      row.bpm.setTextBoxStyle(juce::Slider::TextBoxRight, false, 92, 22);
+      row.pitch.setTextBoxStyle(juce::Slider::TextBoxRight, false, 72, 22);
       row.pitch.setName("Pitch percent");
       row.level.setName("Channel level");
       row.seek.setName("Track position");
@@ -246,6 +277,7 @@ public:
     blend.setTextValueSuffix(" Cue to mix");
     for (auto *control : {&master, &booth, &blend})
       control->setTextBoxStyle(juce::Slider::TextBoxRight, false, 114, 22);
+    show(health);
     show(midiDevices);
     show(learn);
     show(action);
@@ -423,6 +455,7 @@ public:
   void audioDeviceAboutToStart(juce::AudioIODevice *dev) override {
     sampleRate = dev->getCurrentSampleRate();
     const auto sr = sampleRate;
+    mixer.prepare(sr);
     for (auto &channel : channels)
       channel.prepare(sr);
     for (auto &rack : racks)
@@ -525,6 +558,7 @@ public:
     action.setBounds(hw.removeFromLeft(100));
     learn.setBounds(hw.removeFromLeft(130));
     osc.setBounds(hw.removeFromRight(130));
+    health.setBounds(hw);
     auto fx = area.removeFromTop(28);
     fxTarget.setBounds(fx.removeFromLeft(110));
     wet.setBounds(fx.removeFromRight(110));
@@ -553,7 +587,8 @@ public:
       auto header = strip.removeFromTop(22);
       r.side.setBounds(header.removeFromRight(80));
       r.beats.setBounds(header.removeFromRight(115));
-      r.meter.setBounds(header.removeFromRight(150).reduced(6, 6));
+      r.gridEdit.setBounds(header.removeFromRight(120));
+      r.meter.setBounds(header.removeFromRight(100).reduced(6, 6));
       r.redo.setBounds(header.removeFromRight(60));
       r.undo.setBounds(header.removeFromRight(60));
       r.title.setBounds(header);
@@ -569,7 +604,7 @@ public:
       for (auto *s : {&r.seek, &r.pitch, &r.level, &r.bpm})
         s->setBounds(sliders.removeFromLeft(width));
       auto tone = strip.removeFromTop(24);
-      int tw = tone.getWidth() / 4;
+      int tw = tone.getWidth() / 6;
       for (auto &band : r.tone)
         band.setBounds(tone.removeFromLeft(tw));
       auto pads = strip.removeFromTop(24);
@@ -583,7 +618,7 @@ private:
   struct Row {
     double peak = 0;
     juce::ProgressBar meter{peak};
-    juce::ComboBox side, beats;
+    juce::ComboBox side, beats, gridEdit;
     juce::TextButton undo{"Undo"}, redo{"Redo"};
     juce::Label title;
     juce::TextButton load{"Load"}, play{"Play / pause"}, back{"Reverse"},
@@ -591,7 +626,7 @@ private:
         quant{"Quantize"}, rewind{"Jump -"}, jump{"Jump +"};
     std::array<juce::TextButton, 8> cues;
     juce::Slider seek, pitch, level, bpm;
-    std::array<juce::Slider, 4> tone;
+    std::array<juce::Slider, 6> tone;
     std::unique_ptr<Waveform> wave;
   };
   std::array<std::atomic<int>, 4> peaks{};
@@ -729,6 +764,14 @@ private:
       v.pitch = c.value;
       return;
     }
+    if (c.op == Op::trim) {
+      channels[c.deck].trim = float(c.value);
+      return;
+    }
+    if (c.op == Op::filter) {
+      channels[c.deck].setFilter(float(c.value));
+      return;
+    }
     if (c.op == Op::echo) {
       channels[c.deck].wet = float(c.value);
       return;
@@ -768,6 +811,9 @@ private:
 
     case Op::bpm:
       v.grid.bpm = c.value;
+      break;
+    case Op::shift:
+      v.grid.origin += c.value * v.grid.rate * .001;
       break;
     case Op::downbeat:
       v.grid.origin = v.frame;
@@ -842,6 +888,8 @@ private:
       notice("Could not save controller mappings");
   }
   Controllers controllers;
+  juce::Label health;
+  int healthTick = 0;
   juce::ComboBox midiDevices, action;
   juce::TextButton learn{"Learn MIDI"}, osc{"Enable OSC"};
   bool oscEnabled = false;
@@ -897,7 +945,10 @@ private:
                              loadFile(i, file);
                          });
   }
-  static double analyzeTempo(juce::AudioFormatReader &reader) {
+  static double analyzeTempo(juce::AudioFormatReader &reader,
+                             std::string &key) {
+    KeyAnalyzer keys;
+    std::vector<float> excerpt;
     const int hop = std::max(1, juce::roundToInt(reader.sampleRate / 100.0));
     const auto limit = std::min<int64_t>(reader.lengthInSamples, hop * 4500LL);
     juce::AudioBuffer<float> buffer(1, hop);
@@ -906,10 +957,20 @@ private:
     for (int64_t offset = 0; offset + hop <= limit; offset += hop) {
       if (!reader.read(&buffer, 0, hop, offset, true, false))
         break;
+      // One quarter second every two seconds, reusing the tempo pass.
+      if ((offset / hop) % 200 < 25) {
+        auto *data = buffer.getReadPointer(0);
+        excerpt.insert(excerpt.end(), data, data + hop);
+        if (excerpt.size() == size_t(hop) * 25) {
+          keys.add(excerpt.data(), int(excerpt.size()), reader.sampleRate);
+          excerpt.clear();
+        }
+      }
       const auto energy = std::log1p(100 * buffer.getRMSLevel(0, 0, hop));
       onset.push_back(std::max(0., double(energy) - previous));
       previous = energy;
     }
+    key = keys.label();
     return estimateTempo(onset);
   }
   void loadFile(int i, const juce::File &file) {
@@ -917,7 +978,8 @@ private:
     workers.addJob([this, file, i, safe] {
       std::unique_ptr<juce::AudioFormatReader> reader(
           formats.createReaderFor(file));
-      const auto bpm = reader ? analyzeTempo(*reader) : 0.;
+      std::string key;
+      const auto bpm = reader ? analyzeTempo(*reader, key) : 0.;
       auto src = reader && reader->lengthInSamples > 0
                      ? std::make_shared<Source>(std::move(reader))
                      : nullptr;
@@ -934,7 +996,7 @@ private:
       } catch (const std::exception &) {
         saved = false;
       }
-      juce::MessageManager::callAsync([safe, i, src, file, saved, bpm] {
+      juce::MessageManager::callAsync([safe, i, src, file, saved, bpm, key] {
         if (!safe)
           return;
         if (!src) {
@@ -958,14 +1020,30 @@ private:
                                    juce::sendNotificationSync);
         safe->submit({Op::bpm, i, safe->rows[i].bpm.getValue()});
         safe->rows[i].wave->load(file);
-        safe->rows[i].title.setText(file.getFileNameWithoutExtension(),
-                                    juce::dontSendNotification);
+        safe->rows[i].title.setText(
+            juce::String(i + 1) + "   " + juce::String::fromUTF8(key.c_str()) +
+                "   " + file.getFileNameWithoutExtension(),
+            juce::dontSendNotification);
       });
     });
   }
   void timerCallback() override {
     // Acknowledging the latest load also acknowledges all older queued loads.
     controllers.drain();
+    if (healthTick++ % 30 == 0) {
+      auto *audio = deviceManager.getCurrentAudioDevice();
+      auto info = juce::String("No audio output");
+      if (audio && audio->getCurrentSampleRate() > 0) {
+        auto rate = audio->getCurrentSampleRate();
+        auto latency = audio->getOutputLatencyInSamples() * 1000. / rate;
+        info = juce::String(rate / 1000., 1) + " kHz  /  " +
+               juce::String(audio->getCurrentBufferSizeSamples()) +
+               " frames  /  " + juce::String(latency, 1) + " ms out  /  " +
+               juce::String(deviceManager.getXRunCount()) + " xruns  /  " +
+               juce::String(misses.load()) + " late frames";
+      }
+      health.setText(info, juce::dontSendNotification);
+    }
     bool caughtUp = true;
     for (int i = 0; i < 4; ++i) {
       auto &row = rows[i];
