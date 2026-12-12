@@ -3359,3 +3359,19 @@ body {
   color: #fda4af;
 }
 
+
+.about-logo {
+  display:flex; align-items:center; justify-content:center; height:230px; overflow:hidden;
+  background:#e7f2ff; border-radius:6px;
+}
+.about-logo img { width:310px; max-width:100%; align-self:center; mix-blend-mode:multiply; }
+.qr-box { display:grid; place-items:center; justify-self:center; }
+.qr-box.active { background:white; }
+.qr-box img { width:95px; }
+#phoneHelp { margin:0; font-size:13px; line-height:1.5; color:var(--muted,#b9c2ca); }
+#phoneNetwork[hidden], #phoneShare[hidden] { display:none; }
+#phoneNetwork {
+  color-scheme:dark; color:#e8edf1; background:#191c1f; border:1px solid #3c4349;
+  border-radius:6px; font:inherit; font-size:13px; padding:8px;
+}
+#phoneShare { color:var(--cyan,#25e5fe); border-color:currentColor; }

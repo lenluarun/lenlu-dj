@@ -75,9 +75,7 @@ const modules = {
   Chips: sections[0],
   Shuttle: sections[1],
   Carousel: carouselPatched,
-  QRCode: attachedSections[0],
   Outline: outlineClean,
-  MorphCard: attachedSections[2],
 };
 
 await build({

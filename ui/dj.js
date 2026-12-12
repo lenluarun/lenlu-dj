@@ -1933,8 +1933,6 @@ try {
       handleRemoteCommand(JSON.parse(e.data));
     } catch {}
   };
-  remoteEv.onopen = () => {
-    if ($("remoteBridgeStatus")) $("remoteBridgeStatus").textContent = "Live Bridge Active (/api/remote/events)";
-  };
+  remoteEv.onopen = pushRemoteState;
 } catch {}
 setTimeout(pushRemoteState, 300);

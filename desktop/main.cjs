@@ -81,6 +81,9 @@ app.whenReady().then(async () => {
   if (!app.requestSingleInstanceLock()) return app.quit();
   app.on("second-instance", () => { if (main) { main.restore(); main.focus(); } });
   const base = await startEngine();
+  const phone = require("./lan.cjs").createRemote(base, token);
+  bind("remote-share", (action, index) => phone.update(action, index));
+  app.on("will-quit", phone.stop);
   protocol.handle("studio", request => {
     const url = new URL(request.url);
     if (url.host !== "console") return new Response(null, { status: 403 });

@@ -12,7 +12,7 @@
       items: [
         { key: "_creditDeveloper", label: "Developer", type: "info", def: "Arunesh", desc: "Lead software architect and audio console designer" },
         { key: "_creditGroup", label: "Organization / Studio", type: "info", def: "Lenlu Groups", desc: "Product group & brand behind Phase · Lenlu DJ" },
-        { key: "_creditApp", label: "Application", type: "info", def: "Phase · Lenlu DJ (v1.5.2)", desc: "Dual-deck Web Audio console, 10-Band EQ, Studio Reverbs, YouTube Deck & Rust DSP Engine" },
+        { key: "_creditApp", label: "Application", type: "info", def: "Phase · Lenlu DJ (v1.5.3)", desc: "Dual-deck Web Audio console, 10-Band EQ, Studio Reverbs, YouTube Deck & Rust DSP Engine" },
         { key: "_creditEditKeys", label: "Keyboard Shortcuts", type: "action", actionId: "openKeymap", buttonLabel: "Edit Shortcuts", desc: "Customize all 35 unique keyboard bindings with conflict protection" },
         { key: "_creditWorkspaceReset", label: "Workspace Reset Options", type: "action", actionId: "openLayoutReset", buttonLabel: "Open Reset Options", desc: "Reset cards, layout, shortcuts, EQ/Reverbs, or full workspace" }
       ]

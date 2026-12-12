@@ -7,6 +7,7 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld("studioDesktop", {
   layout: () => ipcRenderer.invoke("window-layout"),
   applyLayout: layout => ipcRenderer.invoke("apply-layout", layout),
   remote: () => ipcRenderer.invoke("open-remote"),
+  shareRemote: (action, index) => ipcRenderer.invoke("remote-share", action, index),
   onClose: callback => ipcRenderer.on("close-request", () => callback()),
   close: () => ipcRenderer.invoke("close-approved")
 });

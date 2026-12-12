@@ -438,16 +438,57 @@ function setGenre(genre) {
 setGenre("All");
 
 /* ── 6. Network Remote QR Modal ── */
-let qrBuilt = false;
-$("remoteOpen").onclick = async () => {
-  if (!await StudioDialogs.permit("remote")) return;
-  $("qrHost").hidden = !!window.studioDesktop;
-  $("remoteDialog").showModal();
-  if (!qrBuilt && !window.studioDesktop) {
-    qrBuilt = true;
-    DeckPro.qr("qrHost", location.origin + "/remote");
+let phoneLive = false;
+async function pairing(action) {
+  const button = $("phoneShare"), network = $("phoneNetwork"), host = $("qrHost");
+  button.disabled = network.disabled = true;
+  const desktop = window.studioDesktop;
+  try {
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+    const info = desktop ? await desktop.shareRemote(action, Math.max(0, network.selectedIndex))
+      : { networks: [], url: local ? null : location.origin + "/remote" };
+    phoneLive = !!info.url;
+    network.replaceChildren(...info.networks.map(label => new Option(label)));
+    network.selectedIndex = info.selected;
+    network.hidden = info.networks.length < 2;
+    button.hidden = !desktop;
+    button.textContent = phoneLive ? "Stop sharing" : info.networks.length ? "Start sharing" : "Check again";
+    button.dataset.action = phoneLive ? "stop" : info.networks.length ? "start" : "status";
+    $("phoneTitle").textContent = phoneLive ? "Scan with your phone camera" : "Pair your phone";
+    $("phoneHelp").textContent = phoneLive
+      ? "Join the same network and open the scanned link in your browser." + (desktop ? " Sharing stays on until you stop it or quit. Changing networks disconnects phones." : "")
+      : !desktop ? "Open the desktop app to pair over Wi-Fi."
+      : info.networks.length ? "Connect both devices to the same trusted network. Anyone with the code can control the mix. The connection is unencrypted."
+      : "Connect to Wi-Fi or Ethernet on a private IPv4 network, then check again.";
+    if (phoneLive) {
+      DeckPro.qr("qrHost", info.url);
+      pushRemoteState();
+    }
+  } catch {
+    if (desktop) await desktop.shareRemote("stop").catch(() => {});
+    phoneLive = false;
+    $("phoneHelp").textContent = "Unable to share. Check your network and firewall, then try again.";
+    button.textContent = "Try again";
+    button.dataset.action = "status";
+  } finally {
+    if (!phoneLive) {
+      const img = new Image();
+      img.src = "/icon.png";
+      img.alt = "";
+      host.replaceChildren(img);
+    }
+    host.classList.toggle("active", phoneLive);
+    host.setAttribute("aria-label", phoneLive ? "Mobile pairing code" : "Lenlu DJ");
+    $("remoteOpen").textContent = desktop && phoneLive ? "Remote • Live" : "Remote";
+    button.disabled = network.disabled = false;
   }
+}
+$("remoteOpen").onclick = () => {
+  $("remoteDialog").showModal();
+  pairing("status");
 };
+$("phoneShare").onclick = () => pairing($("phoneShare").dataset.action);
+$("phoneNetwork").onchange = () => { if (phoneLive) pairing("start"); };
 $("openRemoteLink").onclick = () => window.studioDesktop ? window.studioDesktop.remote() : window.open("/remote", "_blank", "noopener");
 
 /* ── 7. 8-Pad Live Sampler Modal + Embedded FX Studio Sampler ── */
@@ -2125,7 +2166,6 @@ $("brand").onclick = () => {
         else switchWorkspacePage("Manual");
       }
     );
-    DeckPro.morphCard("morphHost", "Phase · Lenlu DJ", "Developed by Arunesh · Lenlu Groups");
   }
 };
 $("aboutOpenManualBtn")?.addEventListener("click", () => {

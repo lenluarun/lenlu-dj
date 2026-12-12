@@ -611,22 +611,21 @@
       <div class="dlg-brand">
         <img src="/icon.png" alt="Lenlu">
         <div>
-          <h2>Network Remote · QR Sync</h2>
-          <p class="dlg-sub">Scan on mobile or open in another tab to control decks, faders &amp; mutes live.</p>
+          <h2>Remote control</h2>
+          <p class="dlg-sub">Control your mix from a phone or a separate window.</p>
         </div>
       </div>
       <button type="button" class="dlg-close" onclick="this.closest('dialog').close()">Close</button>
     </div>
     <div class="remote-modal-body">
-      <div id="qrHost" class="qr-box"></div>
+      <div id="qrHost" class="qr-box" role="img" aria-label="Mobile pairing code"></div>
       <div class="remote-info">
-
+        <strong id="phoneTitle">Pair your phone</strong>
+        <p id="phoneHelp" aria-live="polite"></p>
+        <select id="phoneNetwork" aria-label="Private network"></select>
         <div class="remote-actions">
-          <button id="openRemoteLink" class="primary-link-btn" type="button">Open controller</button>
-        </div>
-        <div class="remote-status-box">
-          <strong>Bridge Status</strong>
-          <span id="remoteBridgeStatus">Listening on /api/remote/events</span>
+          <button id="phoneShare" class="primary-link-btn" type="button">Start sharing</button>
+          <button id="openRemoteLink" type="button">Open controller here</button>
         </div>
       </div>
     </div>
@@ -784,7 +783,7 @@
     </div>
     <div class="about-grid">
       <div id="outlineHost" style="height:230px;border:1px solid #383a3b;border-radius:6px;overflow:hidden"></div>
-      <div id="morphHost" style="height:230px;border:1px solid #383a3b;border-radius:6px;overflow:hidden"></div>
+      <div class="about-logo"><img src="/primary.webp" alt="Lenlu Groups"></div>
     </div>
   </dialog>
 

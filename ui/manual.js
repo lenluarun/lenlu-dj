@@ -278,7 +278,7 @@
       blocks: [
         {
           type: "p",
-          text: "Open Remote in the toolbar to launch a separate controller. Use it to control Play/Pause, Cue, Sync, Hot Cues 1–4, Crossfader, Master Volume, Instant Mute/Fade, and Library Track Loading.",
+          text: "Connect both devices to the same trusted network. Open Remote, select Start sharing and scan the code with your phone camera. Open the link in your browser. Stop sharing disconnects all phones. Open controller here launches a separate desktop window. Use it to control Play/Pause, Cue, Sync, Hot Cues 1–4, Crossfader, Master Volume, Instant Mute/Fade, and Library Track Loading.",
         },
         {
           type: "table",

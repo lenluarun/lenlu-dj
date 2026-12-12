@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <title>Phase · Remote</title>
-  <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/typography.css">
+  <link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="typography.css">
   <style>
     :root {
       --bg: #090a0b;
@@ -122,7 +122,7 @@
 <body>
   <header class="bar">
     <div class="brand">
-      <img src="/icon.png" alt="Lenlu">
+      <img src="icon.png" alt="Lenlu">
       <span>Phase · Remote</span>
     </div>
     <span class="badge" id="linkStatus">Live</span>
@@ -196,12 +196,13 @@
   <script>
     async function send(action, payload = {}) {
       try {
-        await fetch("/api/remote/command", {
+        const response = await fetch("api/remote/command", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action, ...payload })
         });
-      } catch {}
+        if (!response.ok) throw Error();
+      } catch { document.getElementById("linkStatus").textContent = "Command failed"; }
     }
 
     function esc(s) {
@@ -240,7 +241,7 @@
         document.getElementById("masterVolPct").textContent = Math.round(st.masterVolume * 100) + "%";
       }
       const list = document.getElementById("trackList");
-      if (Array.isArray(st.tracks) && st.tracks.length) {
+      if (Array.isArray(st.tracks)) {
         list.innerHTML = st.tracks.map((t, i) => `
           <div class="track-row">
             <div><div class="title">${esc(t.name)}</div><div class="sub">${esc(t.artist)} · ${Number(t.bpm || 128).toFixed(1)} BPM</div></div>
@@ -251,10 +252,15 @@
       }
     }
 
-    const ev = new EventSource("/api/remote/events?role=remote");
+    const ev = new EventSource("api/remote/events?role=remote");
     ev.onmessage = (e) => applyState(JSON.parse(e.data));
-    ev.onerror = () => { document.getElementById("linkStatus").textContent = "Reconnecting…"; };
-    ev.onopen = () => { document.getElementById("linkStatus").textContent = "Live Sync"; };
+    function connection(live) {
+      document.getElementById("linkStatus").textContent = live ? "Live Sync" : "Disconnected · retrying…";
+      document.querySelectorAll("button,input").forEach(el => el.disabled = !live);
+    }
+    connection(false);
+    ev.onerror = () => connection(false);
+    ev.onopen = () => connection(true);
   </script>
 </body>
 </html>

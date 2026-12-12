@@ -3,9 +3,8 @@ import { createRoot } from "react-dom/client";
 import Chips from "pack:Chips";
 import { Disc3, SlidersHorizontal, LayoutPanelLeft, Library, BookOpen, TvMinimalPlay, AudioWaveform, FolderOpen, Mic, Radio, Drum, Keyboard, Settings2, Blend } from "lucide-react";
 import Carousel from "pack:Carousel";
-import QRCodeAssemble from "pack:QRCode";
+import qrcode from "qrcode-generator";
 import ScrollProgressOutline from "pack:Outline";
-import ButtonMorphCard from "pack:MorphCard";
 import elements from "pack:elements";
 import { DJFader } from "pack:fader";
 
@@ -370,22 +369,23 @@ window.DeckPro = {
     return galleryRoot;
   },
   qr(host, text) {
-    return mount(
-      host,
-      <QRCodeAssemble
-        text={text}
-        variant="fan"
-        background="#18191a"
-        color="#f2f2f2"
-        theme="dark"
-        size={200}
-        speed={65}
-        spread={40}
-        showButton={true}
-        loop={false}
-        style={fill}
-      />
-    );
+    const code = qrcode(0, "M");
+    code.addData(text);
+    code.make();
+    const count = code.getModuleCount();
+    const canvas = document.createElement("canvas");
+    const scale = Math.floor(220 / (count + 8));
+    canvas.width = canvas.height = (count + 8) * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "black";
+    for (let y = 0; y < count; y++) {
+      for (let x = 0; x < count; x++) {
+        if (code.isDark(y, x)) ctx.fillRect((x+4)*scale, (y+4)*scale, scale, scale);
+      }
+    }
+    document.getElementById(host).replaceChildren(canvas);
   },
   outline(host, title, items, onSelect) {
     return mount(
@@ -403,29 +403,6 @@ window.DeckPro = {
         autoplay={false}
         style={fill}
         onSelect={onSelect}
-      />
-    );
-  },
-  morphCard(host, label, releaseText) {
-    return mount(
-      host,
-      <ButtonMorphCard
-        size={340}
-        label={label}
-        preset="release"
-        background="#18191a"
-        font={{ ...font, fontSize: 16, fontWeight: 600 }}
-        rounded={12}
-        autoplay={false}
-        style={fill}
-        colors={{
-          button: "#25e5fe",
-          text: "#f2f2f2",
-          card: "#131415",
-          muted: "#adb0b1",
-          status: "#22c55e",
-        }}
-        releaseText={releaseText}
       />
     );
   },

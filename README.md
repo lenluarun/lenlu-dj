@@ -10,7 +10,7 @@ Download the file for your computer from [GitHub Releases](https://github.com/le
 | --- | --- | --- |
 | Windows x64 | Run the setup EXE | Open **Lenlu DJ** from Start |
 | macOS, Apple silicon or Intel | Open the universal PKG | Open **Lenlu DJ** in Applications |
-| Linux x64 desktop | Run `sudo sh ./Lenlu-DJ-1.5.2-Linux-x64.run` | Open **Lenlu DJ** from the applications menu or run `lenlu-dj` |
+| Linux x64 desktop | Run `sudo sh ./Lenlu-DJ-1.5.3-Linux-x64.run` | Open **Lenlu DJ** from the applications menu or run `lenlu-dj` |
 
 Windows and macOS installers ship without publisher certificates. The Mac app is ad-hoc signed. Each release includes SHA-256 checksums.
 
@@ -19,6 +19,8 @@ Windows and macOS installers ship without publisher certificates. The Mac app is
 Start with the demo tracks or use **+ Add** to import local audio. Use **Deck A** and **Deck B** in the library to load a track. Click **Play** to start a deck, drag its platter to scrub and use the crossfader to blend the channels. Store hot cues on the numbered pads. Shift-click a pad to clear its cue.
 
 Open **FX** to toggle echo, reverb, flanger and drive independently on each deck. Use the XY pad or deck FX depth control to change the mix. Open **EQ** for the ten-band equalizer and studio reverb. **Record** captures the master mix. **Pads**, **Video**, **Mic** and **Remote** open the sampler, karaoke stage, talkover input and detached controller.
+
+**Phone remote** — On a trusted private IPv4 network, choose **Remote → Start sharing** and scan the code with your phone camera. Allow private network access if prompted. If scanning fails, check the network selector and firewall. Anyone with the link on the network can control playback and view track information over unencrypted HTTP. Closing the panel keeps sharing on. **Stop sharing** or quit to revoke the link.
 
 Use **Setup** to search for “Fade in”, “Fade out” or “Automix transition”. Times are in seconds. Master fades default to 7.5 seconds. **Auto** blends into the other deck near the end, then loads another library track on the finished deck. An active loop holds the current song. Right-click tracks, deck cards, cues and samples for context actions. Removing a library entry leaves the original audio file and loaded decks intact.
 
