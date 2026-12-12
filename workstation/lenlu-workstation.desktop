@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lenlu Workstation
+Comment=Mix tracks on four decks
+Exec="/usr/bin/Lenlu Workstation"
+Icon=lenlu-workstation
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;

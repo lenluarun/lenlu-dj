@@ -1,0 +1,61 @@
+name: Native workstation
+on:
+  push:
+    branches: [main]
+    paths: ['workstation/**', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['workstation/**', '.github/workflows/native.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux audio and graphics headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
+      - run: cmake -S workstation -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel 3
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Build and test the Windows user installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path build/CMakeCache.txt -Pattern '^CMAKE_PROJECT_VERSION:STATIC=(.+)$').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" workstation/windows.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+          $package = (Get-Item build/packages/*.exe).FullName
+          $dir = Join-Path $env:RUNNER_TEMP "lenlu-test"
+          $process = Start-Process $package -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Install failed" }
+          $expected = Get-FileHash "build/LenluWorkstation_artefacts/Release/Lenlu Workstation.exe"
+          if ((Get-FileHash "$dir\Lenlu Workstation.exe").Hash -ne $expected.Hash) { throw "Installed binary mismatch" }
+          $process = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT /NORESTART" -Wait -PassThru
+          if ($process.ExitCode -ne 0 -or (Test-Path "$dir\Lenlu Workstation.exe")) { throw "Uninstall failed" }
+      - name: Build and inspect macOS disk image
+        if: runner.os == 'macOS'
+        run: |
+          cpack --config build/CPackConfig.cmake -C Release -B build/packages
+          hdiutil verify build/packages/*.dmg
+          mount="$RUNNER_TEMP/lenlu-image"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" build/packages/*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          test -x "$mount/Lenlu Workstation.app/Contents/MacOS/Lenlu Workstation"
+      - name: Build and inspect Linux Debian package
+        if: runner.os == 'Linux'
+        run: |
+          cpack --config build/CPackConfig.cmake -C Release -B build/packages
+          dpkg-deb -I build/packages/*.deb
+          dpkg-deb -x build/packages/*.deb "$RUNNER_TEMP/lenlu-package"
+          test -x "$RUNNER_TEMP/lenlu-package/usr/bin/Lenlu Workstation"
+          ldd "$RUNNER_TEMP/lenlu-package/usr/bin/Lenlu Workstation" > "$RUNNER_TEMP/links"
+          if grep 'not found' "$RUNNER_TEMP/links"; then exit 1; fi

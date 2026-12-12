@@ -4,6 +4,7 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+    paths-ignore: ['workstation/**', '.github/workflows/native.yml']
   workflow_dispatch:
 
 permissions:
