@@ -291,7 +291,7 @@ function update() {
     }
   });
 
-  const masterScale = masterMuted ? 0 : masterRampFactor * Number($("master")?.value ?? 0.85);
+  const masterScale = masterRampFactor * Number($("master")?.value ?? 0.85);
   const stereo = Math.max(peaksOut[0], peaksOut[1]);
   paintMeter(meterLSegs, masterScale * Math.min(1, peaksOut[0] * 0.7 + stereo * 0.45));
   paintMeter(meterRSegs, masterScale * Math.min(1, peaksOut[1] * 0.7 + stereo * 0.45));

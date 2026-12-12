@@ -99,7 +99,7 @@ app.get("/api/youtube/search", async (req, res) => {
     });
     if (ytRes.ok) {
       const html = await ytRes.text();
-      const results = PhaseCore.parseYouTubeSearchData(html, 16);
+      const results = PhaseCore.parseYouTubeSearchData(html, Number.MAX_SAFE_INTEGER);
       if (results.length > 0) {
         return res.json({ query: q, results });
       }
@@ -135,8 +135,7 @@ app.get("/api/youtube/search", async (req, res) => {
             thumbnailUrl: `/api/youtube/thumb?id=${encodeURIComponent(id)}`,
           };
         })
-        .filter(Boolean)
-        .slice(0, 16);
+        .filter(Boolean);
       if (results.length > 0) return res.json({ query: q, results });
     } catch {}
   }

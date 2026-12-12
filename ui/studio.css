@@ -62,3 +62,129 @@
 .phase [data-xy-deck="1"] .effect-bank button[aria-pressed=true] { border-color: var(--b); color: var(--b); }
 @media (max-width: 1370px) and (min-width:901px) { .phase .tool-btn > span,.phase .workspace-tabs svg { display: none; } }
 @media (max-width: 900px) { .phase #workspaceNav { justify-content: start; } .workspace-tabs { flex-wrap:wrap; } .phase .toolbar-center { height:auto; } }
+
+/* Transient messages never capture the keyboard or block a deck. */
+.action-bullet {
+  pointer-events:none; position:fixed; bottom:18px; right:18px; z-index:10000;
+  display:flex; align-items:center; gap:10px; padding:10px 15px; max-width:min(70vw,440px);
+  background:#11181df5; color:#edf8ff; border:1px solid #475963; border-radius:18px;
+  font: 500 13px/1.35 var(--font-ui); overflow-wrap:anywhere; box-shadow:0 4px 24px #0006;
+}
+.action-bullet::before { content:""; flex:none; width:7px; height:7px; border-radius:50%; background:#61e9ca; }
+.studio-loading::after, .player-loading::before {
+  content:""; position:fixed; right:18px; bottom:70px; z-index:500;
+  width:40px; height:40px; border-radius:50%; pointer-events:none;
+  background:#0b0f14 url(/icon.png) center/78% no-repeat;
+  box-shadow:0 0 0 2px #64e9fa; animation:brand-pulse .85s ease-in-out infinite alternate;
+}
+.player-loading {position:relative}
+.player-loading::before {position:absolute; inset:0; margin:auto}
+@keyframes brand-pulse {to {opacity:.6;transform:scale(.86)}}
+@media(prefers-reduced-motion:reduce){.studio-loading::after,.player-loading::before{animation:none}}
+
+.phase .track-menu {
+  position:fixed; z-index:1200; min-width:182px; display:grid; padding:5px;
+  border-radius:10px; border:1px solid var(--line); background:var(--panel);
+  box-shadow:0 12px 38px #0009;
+}
+.phase .track-menu button {background:transparent;border:0;color:var(--text);padding:9px 14px;text-align:left;border-radius:6px}
+.phase .track-menu button:is(:focus,:hover){background:color-mix(in srgb,var(--a) 12%,var(--panel));color:var(--a)}
+.phase .track-menu button.danger {color:#ff928d;border-top:1px solid var(--line-soft)}
+.phase .yt-more {background:var(--card-inner);color:var(--a);border:1px solid var(--line);padding:10px;border-radius:6px}
+.phase .yt-saved-item {flex:none; background:var(--card-inner);border-radius:7px}
+.phase .yt-saved-item:hover,.phase #tracks .row:hover {background:color-mix(in srgb,var(--a) 7%,var(--card-inner))}
+.phase .yt-queue-panel {background:var(--card);padding-bottom:10px}
+.phase .yt-deck-cards {max-height:none;align-self:stretch;gap:10px}
+.phase .yt-deck-slot {min-height:150px !important; padding-bottom:7px; flex:1 1 0 !important}
+.phase .yt-deck-slot:first-child {flex:1 1 auto !important}
+.phase .yt-deck-slot:first-child:has(+ .yt-deck-slot:not(.card-user-hidden)) {
+  flex:0 0 clamp(150px,var(--yt-height,calc(50% - 5px)),calc(100% - 160px)) !important;
+}
+.phase .yt-empty {background:url(/icon.png) center top/38px no-repeat;padding-top:48px}
+.phase .browser-panel {padding-bottom:0;min-width:0}
+.phase.is-browse .library {grid-template-columns:var(--sidebar-size,170px) minmax(0,1fr)}
+.phase.is-browse .library:has(#browserTree.card-user-hidden) {grid-template-columns:minmax(0,1fr)}
+.phase.is-browse .browser-panel {grid-column:-2/-1}
+.phase.is-browse #tracks .row {padding-block:8px;}
+.phase.is-browse .table-head {position:sticky;top:0;z-index:2;background:var(--header)}
+.phase.is-browse #browserTree {border-radius:8px;overflow:auto}
+.phase #collectionList button {background:var(--card-inner);color:var(--text);border-color:var(--line-soft)}
+.phase #collectionList button[aria-pressed=true] {color:var(--a);border-color:var(--a)}
+@media(min-width:901px) {
+  .phase,.phase .performance,.phase .library,.phase .eq-studio-grid,.phase .fx-studio-grid {gap:10px}
+  .phase {padding:6px;row-gap:9px}
+}
+@media(max-width:900px) {
+  .phase .yt-grid {grid-template-rows:480px minmax(360px,55vh)}
+  .phase .yt-deck-cards {height:480px}
+  .phase.is-browse .library {grid-template-columns:minmax(0,1fr)}
+  .phase.is-browse #collectionList {display:flex;flex-wrap:wrap}
+  .phase .browser-bar,.phase .browser-actions,.phase .yt-input-bar {flex-wrap:wrap}
+}
+.split-handle.axis-x,.split-handle.axis-y {
+  position:fixed; transform:translate(-50%,-50%); z-index:15; margin:0;
+  border:none; border-radius:8px; background:transparent; color:var(--muted,#abc);
+  display:grid;place-items:center;min-height:0;min-width:0;outline-offset:-2px;
+}
+.split-handle.axis-x {width:14px;height:46px}
+.split-handle.axis-y {width:46px;height:14px}
+.split-handle.axis-x::before,.split-handle.axis-y::before {
+  position:static; width:4px; height:4px; opacity:.85; background:currentColor;
+}
+.split-handle.axis-x::before {box-shadow:0 -7px,0 7px}
+.split-handle.axis-y::before {box-shadow:-7px 0,7px 0}
+.split-handle:is(:hover,:focus-visible,.dragging) {color:var(--a,#60deeb);background:var(--panel,#161c20)}
+.phase.is-hide-card-handles .split-handle {display:none}
+
+.phase[data-skin="Neon RGB"] {
+  --bg:#090717;--panel:#15112a;--header:#211b3a;--card:#100d21;--card-inner:#1b1632;
+  --line:#48396b;--line-soft:#302647;--text:#f7f4ff;--muted:#c0b8de;--a:#36f5e2;--b:#ff65cd;--index:#b094ff;
+  --finish:linear-gradient(104deg,#33ffce,#4dbaff 28%,#a772ff 57%,#ff509e 82%,#ffd46b);
+}
+.phase[data-skin="Royal Gold"] {
+  --bg:#100d09;--panel:#211b14;--header:#30271b;--card:#181510;--card-inner:#29231a;
+  --line:#685536;--line-soft:#413524;--text:#fff8e9;--muted:#d0bea3;--a:#ffda84;--b:#edad77;--index:#ffe2a7;
+  --finish:linear-gradient(110deg,#ad742f,#fff1ba 27%,#d0994c 62%,#ffe4a0);
+}
+.phase[data-skin="Royal Silver"] {
+  --bg:#0b1018;--panel:#19212d;--header:#253040;--card:#121923;--card-inner:#202938;
+  --line:#55667d;--line-soft:#324055;--text:#f6faff;--muted:#b4c5db;--a:#c2e7ff;--b:#c3bdff;--index:#e3edf9;
+  --finish:linear-gradient(110deg,#7e97b5,#f2fcff 26%,#859db9 60%,#e5f0ff);
+}
+.phase:is([data-skin="Neon RGB"],[data-skin^="Royal "]) :is(.deck,.toolbar,.mixer,.browser-panel,.carousel-panel,.yt-queue-panel,.yt-deck-slot,.layout-card,.xy-card,.eq-card) {
+  background:linear-gradient(165deg,var(--panel),var(--card) 75%);border:1px solid var(--line);border-radius:9px;
+}
+.phase:is([data-skin="Neon RGB"],[data-skin^="Royal "]) :is(.workspace-tabs,.tool-btn,.browser-bar,.deck-head,.table-head,.carousel-deck-bar,.yt-item-btns button) {
+  color:var(--text);background:var(--header);border-color:var(--line);
+}
+.phase:is([data-skin="Neon RGB"],[data-skin^="Royal "]) :is(.workspace-tabs button[aria-current=page],.yt-tab-btn.active,.primary-yt-btn) {
+  background:var(--finish);color:#100e18;font-weight:750;border-color:transparent;
+}
+.phase:is([data-skin="Neon RGB"],[data-skin^="Royal "]) .phase-name {background:var(--finish);background-clip:text;color:transparent}
+.workspace-name {display:grid;gap:6px;margin:15px 0;color:#becbd1}
+.workspace-name input {color:#f2f8ff;background:#11161b;border:1px solid #465361;padding:9px;border-radius:6px}
+dialog .track-menu {position:fixed;z-index:50;display:grid;padding:5px;background:#161c24;border:1px solid #495464;border-radius:8px}
+dialog .track-menu button {padding:9px 14px;text-align:left;background:#202933;border:0;color:white}
+dialog .track-menu button:hover {background:#344453}
+
+#libraryPreview {display:none}
+.phase.is-browse #libraryPreview {
+  display:grid;grid-template-columns:auto minmax(160px,1fr) minmax(0,1.8fr) auto;
+  gap:22px;align-items:center;padding:20px 24px;border-bottom:1px solid var(--line);
+  background:linear-gradient(105deg,color-mix(in srgb,var(--a) 8%,var(--card)),var(--panel));
+}
+#previewArt {width:clamp(64px,9vw,138px);aspect-ratio:1;object-fit:cover;border-radius:9px;box-shadow:0 6px 16px #0004}
+.preview-copy {display:grid;gap:6px;min-width:0}
+.preview-copy>* {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preview-copy strong {font-size:clamp(18px,1.7vw,28px);letter-spacing:-.035em}
+.preview-copy small {font-weight:650;letter-spacing:.05em;color:var(--a)}
+.preview-copy span {color:var(--muted)}
+#previewWave {width:100%;height:72px}
+.preview-actions {display:grid;gap:8px;grid-column:-2/-1}
+.phase .preview-actions button {border-radius:6px;border:1px solid currentColor;padding:8px 16px;background:var(--card);color:var(--a)}
+.phase .preview-actions button:last-child {color:var(--b)}
+.phase .preview-actions button:hover {background:var(--header)}
+@media(max-width:760px) {
+  .phase.is-browse #libraryPreview {grid-template-columns:auto minmax(0,1fr) auto;padding:10px;gap:10px}
+  #previewWave {display:none}
+}

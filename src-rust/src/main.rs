@@ -74,27 +74,27 @@ fn mime_for_path(path: &Path) -> &'static str {
 }
 
 fn url_decode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
+    let mut out = Vec::with_capacity(s.len());
     let bytes = s.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
                 if let Ok(val) = u8::from_str_radix(hex, 16) {
-                    out.push(val as char);
+                    out.push(val);
                     i += 3;
                     continue;
                 }
             }
         } else if bytes[i] == b'+' {
-            out.push(' ');
+            out.push(b' ');
             i += 1;
             continue;
         }
-        out.push(bytes[i] as char);
+        out.push(bytes[i]);
         i += 1;
     }
-    out
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn parse_query(query: &str) -> HashMap<String, String> {
@@ -147,22 +147,43 @@ fn video_id(input: &str) -> Option<&str> {
     valid(id).then_some(id)
 }
 
-fn handle_yt_search(root: &Path, query: &str) -> Value {
+fn search_range(offset: u32) -> String {
+    format!("{}:{}", u64::from(offset) + 1, u64::from(offset) + 26)
+}
+
+#[test]
+fn paged_search_and_unicode_terms() {
+    assert_eq!(search_range(0), "1:26");
+    assert_eq!(search_range(25), "26:51");
+    assert_eq!(parse_query("q=Beyonc%C3%A9+%26+%E9%9F%B3%E6%A5%BD")["q"], "Beyoncé & 音楽");
+}
+
+fn handle_yt_search(root: &Path, query: &str, offset: u32) -> Value {
     if query.trim().is_empty() { return json!({"error":"Enter a song or artist."}); }
     if let Some(id) = video_id(query) { return json!({"results":[{"id":id,"title":format!("YouTube ({id})"),"artist":"YouTube","duration":"LINK"}]}); }
     let bundled = root.join(if cfg!(windows) {"yt-dlp.exe"} else {"yt-dlp"});
     let exe = if bundled.is_file() { bundled } else { PathBuf::from("yt-dlp") };
-    let output = Command::new(exe).args(["--ignore-config", "--socket-timeout", "6", "--retries", "1",
-        "--dump-json", "--flat-playlist", "--no-warnings", "--", &format!("ytsearch8:{}", query.trim())]).output();
+    // Fetch one extra row to decide whether to offer another page.
+    let range = search_range(offset);
+    let mut helper = Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        helper.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = helper.args(["--ignore-config", "--socket-timeout", "6", "--retries", "1",
+        "--dump-json", "--flat-playlist", "--no-warnings", "--playlist-items", &range, "--", &format!("ytsearchall:{}", query.trim())]).output();
     if let Ok(out) = output {
         if out.status.success() {
-            let results: Vec<Value> = String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| {
+            let mut results: Vec<Value> = String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| {
                 let item: Value = serde_json::from_str(line).ok()?;
                 let id = video_id(item["id"].as_str()?)?;
                 Some(json!({"id":id, "title":item["title"],"artist":item.get("channel").or(item.get("uploader")),
                             "duration":item.get("duration_string").and_then(Value::as_str).unwrap_or("VIDEO")}))
             }).collect();
-            return json!({"results":results});
+            let more = results.len() > 25;
+            results.truncate(25);
+            return json!({"results":results,"hasMore":more});
         }
     }
     json!({"error":"YouTube search is unavailable. Try again or paste a video link."})
@@ -242,7 +263,8 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>) {
         }
         ("GET", "/api/youtube/search") => {
             let q = params.get("q").map(|s| s.as_str()).unwrap_or("");
-            let data = handle_yt_search(&state.root_dir, q);
+            let offset = params.get("offset").and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+            let data = handle_yt_search(&state.root_dir, q, offset);
             write_http_response(&mut stream, if data.get("error").is_some() {"502 Bad Gateway"} else {"200 OK"}, "application/json", data.to_string().as_bytes());
         }
         ("GET", "/api/youtube/resolve") => {

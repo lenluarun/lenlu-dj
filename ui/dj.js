@@ -67,7 +67,7 @@ let sortAsc = true;
 let lastSmartDeckToggle = 1;
 window.__phaseDragTrackIndex = -1;
 
-const status = (message, immediate = false) => StudioDialogs.ask("Lenlu DJ", message, ["OK"], { immediate });
+const status = StudioDialogs.notify;
 
 const deckName = (i) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
 const deckColor = (i) => (i % 2 === 0 ? "#25e5fe" : "#fa9a39");
@@ -172,18 +172,9 @@ function peaks(buffer) {
   return result;
 }
 
-function makeTimingBuffer(seconds = 240, bpm = 128) {
-  const rate = 8000;
-  const len = Math.round(rate * seconds);
-  const buf = ctx.createBuffer(1, len, rate);
-  const d = buf.getChannelData(0);
-  const beat = 60 / bpm;
-  for (let i = 0; i < len; i++) {
-    const t = i / rate;
-    const p = t % beat;
-    d[i] = 0.00015 * Math.sin(2 * Math.PI * 110 * t) * (1 + 2 * Math.exp(-p * 12));
-  }
-  return buf;
+function makeTimingBuffer(seconds = 240) {
+  // Embedded audio is played by YouTube. This clock must stay silent.
+  return ctx.createBuffer(1, Math.round(8000 * Math.min(14400, seconds)), 8000);
 }
 
 function add(track) {
@@ -230,61 +221,30 @@ function syncYouTubeMixVolumes() {
   window.PhaseYouTubeBridge?.syncVolumes?.();
 }
 
-function instantMute() {
+let fadeTimer;
+function rampMaster(target, seconds, button) {
   ctx.resume();
-  masterMuted = true;
-  masterRampFactor = 0;
-  const t = ctx.currentTime;
-  masterMuteGain.gain.cancelScheduledValues(t);
-  masterMuteGain.gain.setValueAtTime(0, t);
-  setMuteButtonsState("btnInstantMute");
-  status("Instant Mute engaged.");
-  syncYouTubeMixVolumes();
+  clearInterval(fadeTimer);
+  const gain = masterMuteGain.gain, start = ctx.currentTime, initial = gain.value;
+  gain.cancelScheduledValues(start);
+  gain.setValueAtTime(seconds ? initial : target, start);
+  if (seconds) gain.linearRampToValueAtTime(target, start + seconds);
+  masterMuted = !target;
+  setMuteButtonsState(button);
+  const update = () => {
+    const done = ctx.currentTime >= start + seconds;
+    masterRampFactor = done ? target : gain.value;
+    syncYouTubeMixVolumes();
+    if (done) clearInterval(fadeTimer);
+  };
+  if (seconds) fadeTimer = setInterval(update, 40);
+  update();
   pushRemoteState();
 }
-
-function fadeOutMute() {
-  ctx.resume();
-  masterMuted = true;
-  masterRampFactor = 0;
-  const t = ctx.currentTime;
-  const dur = Math.max(0.05, Number(S("rampStopTime") || 1100) / 1000);
-  masterMuteGain.gain.cancelScheduledValues(t);
-  masterMuteGain.gain.setValueAtTime(masterMuteGain.gain.value, t);
-  masterMuteGain.gain.linearRampToValueAtTime(0, t + dur);
-  setMuteButtonsState("btnFadeOutMute");
-  status(`Fade-out mute (${dur.toFixed(1)}s).`);
-  syncYouTubeMixVolumes();
-  pushRemoteState();
-}
-
-function fadeInUnmute() {
-  ctx.resume();
-  masterMuted = false;
-  masterRampFactor = 1;
-  const t = ctx.currentTime;
-  const dur = Math.max(0.05, Number(S("rampStartTime") || 900) / 1000);
-  masterMuteGain.gain.cancelScheduledValues(t);
-  masterMuteGain.gain.setValueAtTime(masterMuteGain.gain.value, t);
-  masterMuteGain.gain.linearRampToValueAtTime(1, t + dur);
-  setMuteButtonsState("btnFadeInUnmute");
-  status(`Fade-in unmute (${dur.toFixed(1)}s).`);
-  syncYouTubeMixVolumes();
-  pushRemoteState();
-}
-
-function instantUnmute() {
-  ctx.resume();
-  masterMuted = false;
-  masterRampFactor = 1;
-  const t = ctx.currentTime;
-  masterMuteGain.gain.cancelScheduledValues(t);
-  masterMuteGain.gain.setValueAtTime(1, t);
-  setMuteButtonsState("btnInstantUnmute");
-  status("Instant Unmute active.");
-  syncYouTubeMixVolumes();
-  pushRemoteState();
-}
+function instantMute() { rampMaster(0, 0, "btnInstantMute"); }
+function instantUnmute() { rampMaster(1, 0, "btnInstantUnmute"); }
+function fadeOutMute() { rampMaster(0, Number(S("fadeOutSeconds")) || 7.5, "btnFadeOutMute"); }
+function fadeInUnmute() { rampMaster(1, Number(S("fadeInSeconds")) || 7.5, "btnFadeInUnmute"); }
 
 $("btnInstantMute").onclick = instantMute;
 $("btnFadeOutMute").onclick = fadeOutMute;
@@ -717,7 +677,7 @@ function createDeck(index) {
       const span = d.loopEnd - d.loopStart;
       p = d.loopStart + ((p - d.loopStart) % span);
     }
-    return Math.min(p, d.track?.buffer.duration || 0);
+    return Math.min(p, d.track?.videoDuration || d.track?.buffer.duration || 0);
   }
 
   function stop() {
@@ -742,9 +702,9 @@ function createDeck(index) {
   }
 
   function play(logHistory = true) {
-    if (!d.track) return;
+    if (!d.track || d.node) return;
     ctx.resume();
-    if (d.offset >= d.track.buffer.duration) d.offset = 0;
+    if (d.offset >= (d.track.videoDuration || d.track.buffer.duration)) d.offset = 0;
     if (logHistory) document.dispatchEvent(new CustomEvent("trackplay", { detail: d.track }));
     if (nativeAudio.enabled) {
       if (!nativeAudio.online) return status("Reopen Audio output.");
@@ -755,6 +715,7 @@ function createDeck(index) {
     }
     const node = ctx.createBufferSource();
     node.buffer = d.track.buffer;
+    if (d.track.ytEmbedOnly) node.loop = true;
     node.playbackRate.value = d.rate;
     if (d.loopActive && d.loopEnd > d.loopStart) {
       node.loop = true;
@@ -774,7 +735,7 @@ function createDeck(index) {
         pushRemoteState();
       }
     };
-    node.start(0, d.offset);
+    node.start(0, d.track.ytEmbedOnly ? 0 : d.offset);
     if (d.track?.ytEmbedOnly) {
       window.PhaseYouTubeBridge?.commandDeck?.(index, "seekTo", [d.offset, true]);
       window.PhaseYouTubeBridge?.commandDeck?.(index, "playVideo");
@@ -786,7 +747,8 @@ function createDeck(index) {
 
   function seek(p) {
     if (!d.track) return;
-    const clamped = Math.max(0, Math.min(d.track.buffer.duration, p));
+    const clamped = Math.max(0, Math.min(d.track.videoDuration || d.track.buffer.duration, p));
+    if (d.loopActive && (clamped < d.loopStart || clamped >= d.loopEnd)) exitLoop();
     if (nativeAudio.enabled) {
       command("seek", Math.max(0, Math.min(d.track.buffer.length - 1, clamped * d.track.buffer.sampleRate)));
       return;
@@ -814,10 +776,15 @@ function createDeck(index) {
     seek(target);
   }
 
+  function anchorTransport() {
+    d.offset = pos();
+    d.started = ctx.currentTime;
+  }
   function exitLoop() {
+    anchorTransport();
     d.loopActive = false;
     d.loopBeats = 0;
-    if (d.node) d.node.loop = false;
+    if (d.node && !nativeAudio.enabled) d.node.loop = !!d.track?.ytEmbedOnly;
     updateTelemetryLabels();
     renderPads();
   }
@@ -827,13 +794,16 @@ function createDeck(index) {
     if (d.loopActive && d.loopBeats === beats) {
       exitLoop();
     } else {
-      const p = S("quantizeLoop") ? cuePosition() : pos();
-      const beatSec = 60 / d.bpm;
-      d.loopStart = Math.max(0, p);
+      anchorTransport();
+      const beatSec = 60 / (d.track.bpm || 128);
+      const span = beatSec * beats;
+      const p = S("quantizeLoop") && d.quantize
+        ? Math.floor(d.offset / Math.min(beatSec, span)) * Math.min(beatSec, span) : d.offset;
+      d.loopStart = Math.max(0, Math.min(p, d.track.buffer.duration - span));
       d.loopEnd = Math.min(d.track.buffer.duration, d.loopStart + beatSec * beats);
       d.loopBeats = beats;
       d.loopActive = d.loopEnd > d.loopStart;
-      if (d.node) {
+      if (d.node && !nativeAudio.enabled) {
         d.node.loop = true;
         d.node.loopStart = d.loopStart;
         d.node.loopEnd = d.loopEnd;
@@ -891,7 +861,7 @@ function createDeck(index) {
           b.classList.add("on");
           beginSlip();
           const p = pos();
-          const beatSec = 60 / d.bpm;
+          const beatSec = 60 / (d.track.bpm || 128);
           d.loopStart = p;
           d.loopEnd = Math.min(d.track.buffer.duration, p + beatSec * beats);
           d.loopActive = true;
@@ -905,11 +875,12 @@ function createDeck(index) {
         const releaseRoll = () => {
           if (!b.classList.contains("on")) return;
           b.classList.remove("on");
+          anchorTransport();
           const savedSlipWall = d.slipStartWall;
           const savedSlipPos = d.slipStartPos;
           d.loopActive = false;
           d.loopBeats = 0;
-          if (d.node) d.node.loop = false;
+          if (d.node && !nativeAudio.enabled) d.node.loop = !!d.track?.ytEmbedOnly;
           if (d.node && savedSlipWall) {
             const ret = savedSlipPos + (ctx.currentTime - savedSlipWall) * d.rate;
             d.slipStartWall = 0;
@@ -1098,6 +1069,7 @@ function createDeck(index) {
   d.unload = () => {
     stop();
     d.track = null;
+    window.PhaseYouTubeBridge?.clearDeckSlotUi(index);
     d.offset = 0;
     d.loopActive = false;
     d.loopBeats = 0;
@@ -1130,6 +1102,7 @@ function createDeck(index) {
     const other = decks[index === 0 ? 1 : 0];
     if (!other || !d.track) return;
     d.bpm = other.bpm || d.bpm;
+    anchorTransport();
     d.rate = d.track.bpm ? d.bpm / d.track.bpm : 1;
     if (d.node) d.node.playbackRate.setTargetAtTime(d.rate, ctx.currentTime, 0.02);
     find(".bpm-input").value = d.bpm.toFixed(1);
@@ -1165,6 +1138,7 @@ function createDeck(index) {
     const baseBpm = d.track.bpm || 128;
     const res = PhaseCore.clampPitchBpm(d.bpm, baseBpm, delta, d.pitchRange);
     d.bpm = res.bpm;
+    anchorTransport();
     d.rate = res.rate;
     if (d.node) d.node.playbackRate.setTargetAtTime(d.rate, ctx.currentTime, 0.02);
     find(".bpm-input").value = d.bpm.toFixed(1);
@@ -1226,6 +1200,7 @@ function createDeck(index) {
     const n = Number(e.target.value);
     if (n >= 20 && n <= 400) {
       d.bpm = n;
+      anchorTransport();
       d.rate = d.track?.bpm ? n / d.track.bpm : 1;
       if (d.node) d.node.playbackRate.setTargetAtTime(d.rate, ctx.currentTime, 0.02);
       e.target.value = n.toFixed(1);
@@ -1269,7 +1244,7 @@ function createDeck(index) {
   let lastDrawKey = "";
   d.draw = (force) => {
     const p = pos();
-    const duration = d.track?.buffer.duration || 1;
+    const duration = d.track?.videoDuration || d.track?.buffer.duration || 1;
     const ratio = d.track ? Math.max(0, Math.min(1, p / duration)) : 0;
     const key = Math.round(p * 10);
     if (!force && key === lastDrawKey) return;
@@ -1379,6 +1354,12 @@ function startCustomCarouselDrag(trackIdx, startEvent) {
 }
 
 function refreshCarousel() {
+  $("coverCarouselStage").hidden = !library.length;
+  if (!library.length) {
+    $("carouselTitle").textContent = "Library empty";
+    $("carouselSub").textContent = "Import a track to begin";
+    $("carouselCoverThumb").src = "/icon.png";
+  }
   if (window.DeckPro?.gallery && library.length) {
     DeckPro.gallery(
       library,
@@ -1461,6 +1442,33 @@ document.querySelectorAll(".sort-btn").forEach((btn) => {
   };
 });
 
+function previewSelection(items) {
+  const track = items.includes(selectedTrack) ? selectedTrack : items[0];
+  const preview = $("libraryPreview");
+  preview.hidden = !track;
+  if (!track) return;
+  preview.dataset.trackIndex = library.indexOf(track);
+  $("previewTitle").textContent = track.name;
+  $("previewArtist").textContent = track.artist;
+  $("previewArt").src = track.coverUrl || "/icon.png";
+  $("previewMetadata").textContent = [track.genre, Number(track.bpm || 128).toFixed(1)+" BPM",track.key].filter(Boolean).join("   ·   ");
+  $("previewA").onclick = () => decks[0].load(track);
+  $("previewB").onclick = () => decks[1].load(track);
+  const canvas = $("previewWave");
+  canvas.hidden = !!track.ytEmbedOnly;
+  const g = canvas.getContext("2d");
+  g.clearRect(0,0,canvas.width,canvas.height);
+  const colors = getComputedStyle(document.querySelector(".phase"));
+  const gradient = g.createLinearGradient(0,0,canvas.width,0);
+  gradient.addColorStop(0,colors.getPropertyValue("--a").trim() || "#60deeb");
+  gradient.addColorStop(1,colors.getPropertyValue("--b").trim() || "#ffac51");
+  g.fillStyle = gradient;
+  track.peaks.forEach((v,i) => {
+    const h = Math.max(2,Math.min(98,v*100));
+    g.fillRect(i*2,50-h/2,1.5,h);
+  });
+}
+
 function render() {
   const container = $("tracks");
   container.replaceChildren();
@@ -1486,6 +1494,7 @@ function render() {
     });
   }
 
+  previewSelection(items);
   if (!items.length) {
     const empty = document.createElement("div");
     empty.className = "tracks-empty";
@@ -1510,6 +1519,7 @@ function render() {
     const row = document.createElement("div");
     const active = selectedTrack === t || decks.some((d) => d.track === t);
     row.className = "row" + (active ? " active" : "");
+    row.dataset.trackIndex = libIdx;
     row.draggable = true;
     row.title = `${t.name} — Drag onto Deck A or B`;
 
@@ -1609,6 +1619,7 @@ function cross() {
 
 async function importAudioFiles(fileList) {
   if (!await StudioDialogs.permit("files")) return;
+  const finishLoading = StudioDialogs.loading();
   const failed = [];
   let firstAdded = null;
   let firstNewIdx = -1;
@@ -1639,6 +1650,7 @@ async function importAudioFiles(fileList) {
       failed.push(f.name);
     }
   }
+  finishLoading();
   if (firstNewIdx >= 0) {
     activeCarouselIndex = firstNewIdx;
     selectedTrack = library[firstNewIdx];
@@ -1737,48 +1749,81 @@ $("micBtn").onclick = async () => {
 };
 
 /* ── Automix Engine ── */
-let automixTimer = null;
-let automixTarget = 1;
-$("automixBtn").onclick = () => {
-  const on = $("automixBtn").getAttribute("aria-pressed") !== "true";
-  $("automixBtn").setAttribute("aria-pressed", String(on));
-  if (on) {
-    if (!decks[0].node && !decks[1].node) decks[0].play();
-    automixTarget = decks[0].node ? 1 : 0;
-    const fadeSec = Number(S("fadeLength") || 6);
-    status(`Automix active (${fadeSec}s crossfade).`);
-    automixTimer = setInterval(() => {
-      const activeIdx = automixTarget === 1 ? 0 : 1;
-      const nextIdx = automixTarget;
-      const dActive = decks[activeIdx];
-      const dNext = decks[nextIdx];
-      if (!dActive.track) return;
-      const rem = dActive.track.buffer.duration - dActive.pos();
-      if (rem <= fadeSec + 0.5 && !dNext.node) {
-        if (S("autoMixBeatMatchOnFade")) dNext.syncToOther();
-        dNext.play();
-      }
-      if (dNext.node) {
-        const step = 0.04;
-        const nextVal = automixTarget === 1
-          ? Math.min(1, currentCrossValue + step)
-          : Math.max(0, currentCrossValue - step);
-        crossfade(nextVal);
-        if (window.phaseCrossFader) {
-          window.phaseCrossFader.value = nextVal;
-          window.phaseCrossFader.render();
-        }
-        if ((automixTarget === 1 && nextVal >= 0.99) || (automixTarget === 0 && nextVal <= 0.01)) {
-          dActive.stop();
-          automixTarget = automixTarget === 1 ? 0 : 1;
-        }
-      }
-    }, 250);
-  } else {
-    clearInterval(automixTimer);
-    automixTimer = null;
-    status("Automix stopped.");
+let automixTimer = null, autoIndex = 0, transition = null, libraryCursor = 0;
+function nextLibraryTrack() {
+  for (let i = 0; i < library.length; i++) {
+    const track = library[libraryCursor++ % library.length];
+    if (!decks.some(d => d.track === track)) return track;
   }
+}
+function autoCross(value) {
+  const position = S("crossfaderHamster") ? 1 - value : value;
+  crossfade(position);
+  if (window.phaseCrossFader) {
+    window.phaseCrossFader.value = position;
+    window.phaseCrossFader.render();
+  }
+}
+function endAuto() {
+  clearInterval(automixTimer);
+  automixTimer = transition = null;
+  $("automixBtn").setAttribute("aria-pressed", "false");
+}
+function prepareNext(next) {
+  if (!next.track) {
+    const track = nextLibraryTrack();
+    if (!track) return false;
+    next.load(track);
+  }
+  if (!next.node) {
+    if (S("autoMixBeatMatchOnFade") && !next.track.youtubeId) next.syncToOther();
+    next.play();
+  }
+  return !!next.node;
+}
+function handoff() {
+  const old = decks[autoIndex], next = decks[1-autoIndex];
+  if (!prepareNext(next)) { endAuto(); return; }
+  autoIndex = 1-autoIndex;
+  autoCross(autoIndex);
+  transition = null;
+  old.stop();
+  const fresh = nextLibraryTrack();
+  if (fresh) old.load(fresh);
+  else if (old.track) old.seek(0);
+}
+document.addEventListener("deckended", e => {
+  if (automixTimer && e.detail === decks[autoIndex]) handoff();
+});
+function autoTick() {
+  const active = decks[autoIndex], next = decks[1-autoIndex];
+  if (!active.node || active.loopActive || active.track.live) return;
+  if (active.track.ytEmbedOnly && !active.track.videoDuration) return;
+  const remaining = ((active.track.videoDuration || active.track.buffer.duration) - active.pos()) / active.rate;
+  if (!transition) {
+    const duration = Math.min(Number(S("fadeLength")) || 7.5, active.track.buffer.duration / active.rate / 2,
+      (next.track?.buffer.duration || Infinity) / 2);
+    if (remaining > duration || !prepareNext(next)) return;
+    transition = {duration: Math.max(remaining, .001)};
+  }
+  if (!next.node) { transition = null; autoCross(autoIndex); return; }
+  const t = Math.min(1, Math.max(0, 1 - remaining / transition.duration));
+  autoCross(autoIndex ? 1-t : t);
+}
+$("automixBtn").onclick = () => {
+  if (automixTimer) { endAuto(); return; }
+  autoIndex = decks[1].node && !decks[0].node ? 1 : 0;
+  const active = decks[autoIndex];
+  if (!active.track) {
+    const first = nextLibraryTrack();
+    if (first) active.load(first);
+    else if (decks[1].track) autoIndex = 1;
+    else return status("Add tracks to start Auto.");
+  }
+  autoCross(autoIndex);
+  if (!decks[autoIndex].node) decks[autoIndex].play();
+  $("automixBtn").setAttribute("aria-pressed", "true");
+  automixTimer = setInterval(autoTick, 50);
 };
 
 /* ── Mix Recording & Header Timer ── */

@@ -1,6 +1,6 @@
 [package]
 name = "lenlu-dj"
-version = "1.5.1"
+version = "1.5.2"
 edition = "2021"
 authors = ["Arunesh <Lenlu Groups>"]
 description = "Phase · Lenlu DJ native launcher, lightweight HTTP server, and 10-band EQ + Reverb DSP engine"

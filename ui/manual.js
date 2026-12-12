@@ -9,7 +9,7 @@
       blocks: [
         {
           type: "p",
-          text: "Phase · Lenlu DJ is a dual-deck live mixing console built on Web Audio, real-time scrolling beat waveforms, 3D cover-flow browsing, stem isolation, multi-FX routing, ad-free YouTube playback, a live video/karaoke stage, and a LAN QR remote control.",
+          text: "Phase · Lenlu DJ is a dual-deck live mixing console built on Web Audio, real-time scrolling beat waveforms, 3D cover-flow browsing, stem isolation, multi-FX routing, embedded YouTube playback, a live video/karaoke stage, and a LAN QR remote control.",
         },
         {
           type: "steps",
@@ -145,7 +145,7 @@
             ["PFL / G (Gain) / F (Filter)", "PFL toggles headphone pre-fade cue. G trims input gain (-12 to +12 dB). F sweeps a resonant low-pass (left) or high-pass (right) filter; double-click resets to neutral."],
             ["Channel Faders (A & B)", "Vertical hardware faders controlling channel output. Supports Logarithmic, Linear, Exponential, and Hamster-reversed curves in Setup."],
             ["MASTER Volume Slider", "Located above the Mute/Fade bar. Sets master bus level from 0% (-∞ dB) to 100% (+0.0 dB), syncing Web Audio, YouTube decks, VU meters, and QR Remote. Click/double-click MASTER to reset to 85%."],
-            ["Mute / Fade - / Fade + / Unmute", "Mute cuts master output immediately (0 ms). Fade - ramps smoothly down (rampStopTime). Fade + ramps up (rampStartTime). Unmute restores 100% immediately."],
+            ["Mute / Fade - / Fade + / Unmute", "Mute cuts master output immediately (0 ms). Fade - and Fade + use independent times in Setup, each defaulting to 7.5 seconds. Unmute restores 100% immediately."],
             ["Crossfader (A ↔ B)", "Hardware horizontal slider blending Deck A and Deck B. Supports Equal-Power, Linear, Cut, Smooth S-Curve, Hamster reverse, and Crossfader Disable in Setup."],
           ],
         },
@@ -166,7 +166,7 @@
             ["Filter Chips", "Filter instantly by All, House, Techno, YT (YouTube), or Local (imported files)."],
             ["Search & Column Sorting", "Search by title, artist, or musical key. Click TITLE, ARTIST, BPM, or KEY column headers to toggle ascending/descending sort (▲/▼)."],
             ["+ Add & Drag-and-Drop", "Click + Add or drop local audio files anywhere in the browser/carousel. Imported files are automatically analyzed for BPM and Key."],
-            ["Mic Talkover & Automix", "Mic captures microphone input and ducks decks by -8 dB. Auto runs hands-free beat-matched transitions using Setup → fadeLength."],
+            ["Mic Talkover & Automix", "Mic captures microphone input and ducks decks by -8 dB. Auto hands playback to the other deck, then loads another library track on the finished deck. Set the transition time in Setup."],
           ],
         },
       ],
@@ -174,7 +174,7 @@
     {
       id: "youtube",
       number: "08",
-      title: "Ad-Free YouTube Decks & Song Search",
+      title: "YouTube Decks & Song Search",
       subtitle: "Searching by song title, pasting links, full-volume unmuted defaults, compact cards, and fader sync.",
       blocks: [
         {
@@ -185,7 +185,7 @@
             "Search any song name or artist in the YouTube search bar and click Search, or paste a watch/youtu.be/Shorts URL or 11-character video ID and click Load Link.",
             "Click Deck A, Deck B, or + Queue on any search result or saved track card.",
             "YouTube decks initialize unmuted at 100% nominal output and obey Master Volume, Channel Faders, Crossfader, and Mute/Fade controls automatically.",
-            "YouTube deck cards stay constrained within half-page bounds so Search Results and Mix Queue remain visible side by side, and can be resized smaller via each card's ⚙ or ⤡ handle.",
+            "Select Load more results to keep browsing. Drag the three dots between panels to resize them.",
           ],
         },
         {
@@ -246,8 +246,8 @@
             ["1. Deck Order", "Reorder performance columns: A · Mix · B (standard), B · Mix · A (reverse), Mix · A · B, or A · B · Mix."],
             ["2. Density Preset", "Pro (balanced), Minimal (hides Library on Decks view for maximum deck space), Waves (tall waveform scope), Crate (expands track browser)."],
             ["3. Visible Modules & Artwork", "Independently toggle Top Dual Waveforms, 3D Song Cover Slider, Platter Cover Art, Track List Thumbnails, and Deck Telemetry Strips."],
-            ["4. Skins, Sizing & Text Scale", "Switch between 5 console skins, 3 Platter sizes, 3 UI text scales (92%–108%), and 3 Waveform heights."],
-            ["5. Card Resizing & Workspace Resets", "Drag any card's bottom-right handle (or click ⚙) to resize width/height cleanly. Use Workspace Reset buttons to reset Cards, Layout, Shortcuts, EQ & Reverb, Preferences, or Factory Reset everything."],
+            ["4. Skins, Sizing & Text Scale", "Switch between 8 console skins, 3 Platter sizes, 3 UI text scales (92%–108%), and 3 Waveform heights."],
+            ["5. Card Resizing & Workspace Resets", "Drag the three dots between panels (or click ⚙) to resize width/height cleanly. Use Workspace Reset buttons to reset Cards, Layout, Shortcuts, EQ & Reverb, Preferences, or Factory Reset everything."],
           ],
         },
       ],
@@ -313,7 +313,7 @@
             ["Developer & Credits", "Developer: Arunesh · Studio: Lenlu Groups · Quick access to Edit Shortcuts and Workspace Reset Options."],
             ["Transport, Smart & Matching", "Play/Cue modes, Hot Cue behaviors, Auto BPM/Gain/Key matching, Quantize flags, Reset EQ/Gain/FX/Stems on Load, PFL automation."],
             ["Loops, Pitch, EQ, Faders & FX", "Default loop & beatjump sizes, Vinyl mode, Master Tempo, Pitch range, 3-band/4-band/Isolator EQ, Fader Start, Crossfader Curve & Hamster."],
-            ["Skins, Waveforms & Display", "Waveform colors, Overview layout, Playhead shadow, Beat grid lines, Rhythm Zoom span, 5 Console Skins, Remaining/Elapsed time."],
+            ["Skins, Waveforms & Display", "Waveform colors, Overview layout, Playhead shadow, Beat grid lines, Rhythm Zoom span, 8 Console Skins, Remaining/Elapsed time."],
             ["Audio, Video & Lyrics Censoring", "Channel Fader curve (Log/Linear/Exp), Mute Fade durations (ms), EQ crossover Hz, Filter resonance Q, Video Transitions/FX, Watermark placement."],
             ["Karaoke, Sampler, Browser & Network", "Trigger modes, Automix fade length, Remote bridge options, Recording file prefix, format, and quality presets."],
           ],

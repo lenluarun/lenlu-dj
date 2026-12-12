@@ -89,6 +89,18 @@ app.whenReady().then(async () => {
       body: request.method === "POST" ? request.body : undefined, duplex: "half", redirect: "manual", signal: request.signal
     });
   });
+  // Chromium omits an HTTP referrer for studio://. YouTube requires the
+  // installed app identifier as an HTTPS referrer for WebView embeds.
+  session.defaultSession.webRequest.onBeforeSendHeaders({
+    urls: ["https://www.youtube-nocookie.com/embed/*", "https://www.youtube.com/embed/*"]
+  }, (details, done) => {
+    const headers = details.requestHeaders;
+    if (details.resourceType === "subFrame" && details.webContentsId === main?.webContents.id) {
+      for (const key of Object.keys(headers)) if (key.toLowerCase() === "referer") delete headers[key];
+      headers.Referer = "https://com.lenlugroups.lenludj/";
+    }
+    done({ requestHeaders: headers });
+  });
   session.defaultSession.setPermissionRequestHandler((contents, perm, done, details) => {
     done(contents === main?.webContents && details.isMainFrame && details.requestingUrl === origin + "/" &&
       (perm === "fullscreen" || (perm === "media" && details.mediaTypes?.every(t => t === "audio"))));
@@ -104,6 +116,16 @@ app.whenReady().then(async () => {
           const valid = health.engine === "rust-std" && document.fonts.check('16px Inter') &&
             document.querySelectorAll(".deck-title").length === 2 &&
             document.querySelectorAll(".split-handle").length >= 15 && !!window.studioDesktop;
+          if (PhaseSettings.get("fadeInSeconds") !== 7.5 || PhaseSettings.get("fadeOutSeconds") !== 7.5) return false;
+          StudioDialogs.notify("Installer check");
+          const bullet = document.querySelector(".action-bullet");
+          if (bullet.hidden || document.querySelector("dialog[open]")) return false;
+          await new Promise(resolve => setTimeout(resolve, 1100));
+          if (!bullet.hidden) return false;
+          const row = document.querySelector("#tracks .row");
+          row.dispatchEvent(new MouseEvent("contextmenu", {bubbles:true, cancelable:true}));
+          if (!document.querySelector(".track-menu [role=menuitem]")) return false;
+          document.body.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true}));
           document.querySelector("#workspaceMenu").click();
           return valid && document.querySelector("#workspaceDialog").open;
         })()`);

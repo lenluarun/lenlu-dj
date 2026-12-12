@@ -10,7 +10,7 @@ Download the file for your computer from [GitHub Releases](https://github.com/le
 | --- | --- | --- |
 | Windows x64 | Run the setup EXE | Open **Lenlu DJ** from Start |
 | macOS, Apple silicon or Intel | Open the universal PKG | Open **Lenlu DJ** in Applications |
-| Linux x64 desktop | Run `sudo sh ./Lenlu-DJ-1.5.1-Linux-x64.run` | Open **Lenlu DJ** from the applications menu or run `lenlu-dj` |
+| Linux x64 desktop | Run `sudo sh ./Lenlu-DJ-1.5.2-Linux-x64.run` | Open **Lenlu DJ** from the applications menu or run `lenlu-dj` |
 
 Windows and macOS installers ship without publisher certificates. The Mac app is ad-hoc signed. Each release includes SHA-256 checksums.
 
@@ -20,13 +20,19 @@ Start with the demo tracks or use **+ Add** to import local audio. Use **Deck A*
 
 Open **FX** to toggle echo, reverb, flanger and drive independently on each deck. Use the XY pad or deck FX depth control to change the mix. Open **EQ** for the ten-band equalizer and studio reverb. **Record** captures the master mix. **Pads**, **Video**, **Mic** and **Remote** open the sampler, karaoke stage, talkover input and detached controller.
 
+Use **Setup** to search for “Fade in”, “Fade out” or “Automix transition”. Times are in seconds. Master fades default to 7.5 seconds. **Auto** blends into the other deck near the end, then loads another library track on the finished deck. An active loop holds the current song. Right-click tracks, deck cards, cues and samples for context actions. Removing a library entry leaves the original audio file and loaded decks intact.
+
+The desktop **YouTube** page loads 25 results at a time. Select **Load more results** to continue until the provider returns no further page. Embedded playback depends on YouTube availability and publisher permissions. Local master recording excludes embedded audio.
+
+Choose **Neon RGB**, **Royal Gold** or **Royal Silver** in **Layout**. The Library preview shows the selected track and its waveform for local audio.
+
 ## Workspaces
 
 Open **File** to create, open or save a workspace. **Ctrl+S** or **Cmd+S** saves changes. A `.djworkspace` file stores the deck assignments, cues, mixer, effects, panels, theme, library view and desktop window placement. Imported media is cached in the app profile. Moving the workspace to another computer can require importing the audio there. Missing tracks are listed together when opening the workspace.
 
-Drag a panel edge to resize it. Focus the edge and press arrow keys for keyboard adjustments. Double-click to reset. **File → Panels** opens the visibility controls. Noncritical notices wait while decks play in the Decks view. **File → Notification history** shows recent messages.
+Drag the three dots between panels to resize them. Focus the edge and press arrow keys for keyboard adjustments. Double-click to reset. **File → Panels** opens the visibility controls. Routine updates appear for one second without taking focus. **File → Notification history** shows recent messages.
 
-The desktop writes a recovery file every 30 seconds while changes are pending. After an interrupted session, choose **Restore** to recover. The desktop prompts before closing a changed workspace or interrupting playback.
+The desktop writes a recovery file every 30 seconds while changes are pending. After an interrupted session, the last recovery snapshot opens automatically. The desktop prompts before closing a changed workspace or interrupting playback.
 
 ## Build from source
 

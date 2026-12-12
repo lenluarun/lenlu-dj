@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Phase · Lenlu DJ</title>
-  <meta name="description" content="Phase DJ dual-deck performance console with RGB beat-synced waveforms, Slip mode, Loop Roll, Multi-FX, Stems, Ad-Free YouTube Deck, Customizable Layout, Editable Shortcuts, Network QR Remote, and Settings.">
+  <meta name="description" content="Phase DJ dual-deck performance console with RGB beat-synced waveforms, Slip mode, Loop Roll, Multi-FX, Stems, YouTube Deck, Customizable Layout, Editable Shortcuts, Network QR Remote, and Settings.">
   <meta property="og:title" content="Phase · Lenlu DJ">
-  <meta property="og:description" content="Phase DJ dual-deck performance console with RGB beat-synced waveforms, Slip mode, Loop Roll, Multi-FX, Stems, Ad-Free YouTube Deck, Customizable Layout, Editable Shortcuts, Network QR Remote, and Settings.">
+  <meta property="og:description" content="Phase DJ dual-deck performance console with RGB beat-synced waveforms, Slip mode, Loop Roll, Multi-FX, Stems, YouTube Deck, Customizable Layout, Editable Shortcuts, Network QR Remote, and Settings.">
   <link rel="icon" href="/icon.png">
   <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/typography.css">
@@ -141,10 +141,20 @@
           <div id="trackFilters" aria-label="Genre filter"></div>
           <div class="browser-actions">
             <input id="search" type="search" placeholder="Search tracks..." aria-label="Search tracks">
-            <button id="ytQuickOpen" class="import-btn yt-pill-btn" type="button" title="Ad-Free YouTube Loader">+ YT</button>
+            <button id="ytQuickOpen" class="import-btn yt-pill-btn" type="button" title="YouTube Loader">+ YT</button>
             <button id="import" class="import-btn" type="button" title="Import local audio files">+ Add</button>
             <input type="file" multiple accept="audio/*,.flac,.opus,.aiff,.m4a" hidden id="files">
           </div>
+        </div>
+        <div id="libraryPreview" hidden>
+          <img id="previewArt" alt="">
+          <div class="preview-copy">
+            <small id="previewMetadata"></small>
+            <strong id="previewTitle"></strong>
+            <span id="previewArtist"></span>
+          </div>
+          <canvas id="previewWave" width="960" height="100" aria-label="Selected track waveform"></canvas>
+          <div class="preview-actions"><button id="previewA">Load A</button><button id="previewB">Load B</button></div>
         </div>
         <div class="tracks">
           <div class="table-head">
@@ -161,12 +171,12 @@
       </div>
     </section>
 
-    <!-- Page: Ad-Free YouTube Deck Player -->
-    <section class="workspace-page" id="youtubePage" hidden aria-label="Ad-Free YouTube Deck Player">
+    <!-- Page: YouTube Deck Player -->
+    <section class="workspace-page" id="youtubePage" hidden aria-label="YouTube Deck Player">
       <div class="page-head-bar">
         <div>
-          <h2>Ad-Free YouTube Decks</h2>
-          <p>Search any song name on YouTube or paste a link to mix without ads.</p>
+          <h2>YouTube Decks</h2>
+          <p>Search by song or artist, or load a video link.</p>
         </div>
         <div class="yt-input-bar">
           <div class="yt-search-group">
@@ -456,6 +466,7 @@
               <option value="Cyan Studio">Cyan Studio</option>
               <option value="Neon Club">Neon Club</option>
               <option value="High Contrast">High Contrast</option>
+              <option>Neon RGB</option><option>Royal Gold</option><option>Royal Silver</option>
             </select>
           </label>
           <label class="layout-select-row">
@@ -574,11 +585,11 @@
   <!-- Background status & native/modal helpers kept outside .phase -->
   <dialog id="studioPrompt" class="phase-dialog studio-prompt" aria-labelledby="promptTitle" aria-describedby="promptText">
     <h2 id="promptTitle"></h2><p id="promptText"></p>
-    <input id="promptName" aria-label="Workspace name" maxlength="64" hidden>
     <div id="promptActions" class="prompt-actions"></div>
   </dialog>
   <dialog id="workspaceDialog" class="phase-dialog workspace-menu" aria-labelledby="wsHeading">
     <div class="dlg-head"><div><small>FILE</small><h2 id="wsHeading">Workspace</h2></div><button class="dlg-close" onclick="this.closest('dialog').close()">Close</button></div>
+    <label class="workspace-name">Name for New or Save As<input id="workspaceName" maxlength="64" placeholder="Untitled"></label>
     <div class="workspace-actions">
       <button id="wsSave">Save Workspace <kbd>⌘ / Ctrl S</kbd></button><button id="wsSaveAs">Save Workspace As…</button>
       <button id="wsNew">Create New Workspace</button><button id="wsOpen">Open Saved Workspace…</button>

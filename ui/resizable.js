@@ -50,7 +50,11 @@ class Resizable {
       } else return;
       e.preventDefault(); e.stopPropagation();
     };
-    panel.append(edge);
+    // Keep the hit target outside scrolling card content.
+    const host = panel.closest("dialog") || document.querySelector(".phase");
+    host.append(edge);
+    Resizable.register(panel, edge, x, reverse);
+
     new ResizeObserver(() => {
       const limit = x ? window.innerWidth : window.innerHeight;
       edge.setAttribute("aria-valuemin", "0");
@@ -58,5 +62,48 @@ class Resizable {
       edge.setAttribute("aria-valuenow", String(Math.round(size())));
       edge.setAttribute("aria-valuetext", Math.round(size()) + " pixels");
     }).observe(panel);
+  }
+
+  static entries = [];
+  static register(panel, edge, x, reverse) {
+    if (!this.entries.length) {
+      let scheduled = false;
+      const refresh = () => {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(() => { scheduled = false; this.position(); });
+      };
+      this.observer = new ResizeObserver(refresh);
+      new MutationObserver(refresh).observe(document.querySelector(".phase"), {attributes:true});
+      window.addEventListener("resize", refresh);
+      document.addEventListener("scroll", refresh, true);
+    }
+    this.entries.push({panel, edge, x, reverse});
+    this.observer.observe(panel);
+  }
+  static position() {
+    const rects = new Map([...document.querySelectorAll("[data-card-id]")].map(panel => [panel,panel.getBoundingClientRect()]));
+    const updates = this.entries.map(({panel,edge,x,reverse}) => {
+      const r = rects.get(panel);
+      if (!r || !r.width || !r.height) return [edge];
+      const mid = x ? r.top+r.height/2 : r.left+r.width/2;
+      const start = x ? (reverse ? r.left : r.right) : r.bottom;
+      let gap = Infinity;
+      for (const [other,box] of rects) {
+        if (other === panel || !box.width || !box.height || other.closest("dialog") !== panel.closest("dialog")) continue;
+        if (x ? mid < box.top || mid > box.bottom : mid < box.left || mid > box.right) continue;
+        const dist = x ? (reverse ? start-box.right : box.left-start) : box.top-start;
+        if (dist >= 0 && dist < gap) gap = dist;
+      }
+      if (panel.dataset.localPane && x) gap = 8;
+      if (panel.dataset.cardId === "ytQueue" && x && r.left > 100) gap = 10;
+      if (gap > 30) return [edge];
+      const line = start + (reverse ? -1 : 1)*gap/2;
+      return [edge,x ? line : mid,x ? mid : line];
+    });
+    for (const [edge,left,top] of updates) {
+      edge.hidden = left === undefined;
+      if (!edge.hidden) { edge.style.left = left+"px"; edge.style.top = top+"px"; }
+    }
   }
 }

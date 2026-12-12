@@ -12,7 +12,7 @@
       items: [
         { key: "_creditDeveloper", label: "Developer", type: "info", def: "Arunesh", desc: "Lead software architect and audio console designer" },
         { key: "_creditGroup", label: "Organization / Studio", type: "info", def: "Lenlu Groups", desc: "Product group & brand behind Phase · Lenlu DJ" },
-        { key: "_creditApp", label: "Application", type: "info", def: "Phase · Lenlu DJ (v1.0.0)", desc: "Dual-deck Web Audio console, 10-Band EQ, Studio Reverbs, YouTube Deck & Rust DSP Engine" },
+        { key: "_creditApp", label: "Application", type: "info", def: "Phase · Lenlu DJ (v1.5.2)", desc: "Dual-deck Web Audio console, 10-Band EQ, Studio Reverbs, YouTube Deck & Rust DSP Engine" },
         { key: "_creditEditKeys", label: "Keyboard Shortcuts", type: "action", actionId: "openKeymap", buttonLabel: "Edit Shortcuts", desc: "Customize all 35 unique keyboard bindings with conflict protection" },
         { key: "_creditWorkspaceReset", label: "Workspace Reset Options", type: "action", actionId: "openLayoutReset", buttonLabel: "Open Reset Options", desc: "Reset cards, layout, shortcuts, EQ/Reverbs, or full workspace" }
       ]
@@ -132,7 +132,7 @@
         t("customButtons", "customButtons", "Instant Mute, Fade Out, Fade In, Instant Unmute"),
         s("skin3FxLayout", "skin3FxLayout", "1 FX with 3 knobs", ["1 FX with 3 knobs", "3 FX with 1 knob each"]),
         s("skin6FxLayout", "skin6FxLayout", "Dual 3-knob", ["Dual 3-knob", "6 single FX"]),
-        s("skin", "skin", "Phase Dark", ["Phase Dark", "Obsidian Gold", "Cyan Studio", "Neon Club", "High Contrast"]),
+        s("skin", "skin", "Phase Dark", ["Phase Dark", "Obsidian Gold", "Cyan Studio", "Neon Club", "High Contrast", "Neon RGB", "Royal Gold", "Royal Silver"]),
         t("skinWindows", "skinWindows", "Main"),
         t("skinPanels", "skinPanels", "Decks, Mixer, Library"),
         t("skinTextzones", "skinTextzones", "Header, Deck, Browser"),
@@ -172,8 +172,8 @@
         b("gainSliderIncludesAutoGain", "gainSliderIncludesAutoGain", true),
         s("faderCurve", "faderCurve", "logarithmic", ["logarithmic", "linear", "exponential"]),
         n("zeroDB", "zeroDB", 0.82, 0.5, 1, 0.02),
-        n("rampStartTime", "rampStartTime", 900, 50, 6000, 50, "Fade-In Unmute duration (ms)"),
-        n("rampStopTime", "rampStopTime", 1100, 50, 6000, 50, "Fade-Out Mute duration (ms)"),
+        n("fadeInSeconds", "Fade in / unmute", 7.5, 0.1, 60, 0.1, "Duration in seconds"),
+        n("fadeOutSeconds", "Fade out / mute", 7.5, 0.1, 60, 0.1, "Duration in seconds"),
         n("rampScratchTime", "rampScratchTime", 40, 0, 500, 10),
         n("equalizerFrequencySpread", "equalizerFrequencySpread", 1, 0.5, 2, 0.1),
         n("equalizerLowFrequency", "equalizerLowFrequency", 250, 80, 500, 10),
@@ -392,7 +392,7 @@
       title: "Automix, Network, Remote & Record",
       items: [
         s("automixMode", "automixMode", "Smart", ["Smart", "Fade", "Back-to-Back"]),
-        n("fadeLength", "fadeLength", 6, 1, 30, 1, "Automix & Fade crossfade length (s)"),
+        n("fadeLength", "Automix transition", 7.5, 0.1, 60, 0.1, "Automix & Fade crossfade length (s)"),
         b("automixRepeat", "automixRepeat", true),
         b("automixAutoRemovePlayed", "automixAutoRemovePlayed", false),
         b("automixDualDeck", "automixDualDeck", true),

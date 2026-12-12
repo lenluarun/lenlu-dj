@@ -43,8 +43,7 @@ const StudioMedia = (() => {
   let windows = null;
   const panelIds = [...document.querySelectorAll("[data-card-id]")].map(el => el.dataset.cardId);
   const playing = () => decks.some(d => !!d.node);
-  StudioDialogs.setLive(() => activeWorkspacePage === "Decks" && playing());
-  setInterval(StudioDialogs.refresh, 240);
+  const demos = new Map(library.map(t => [trackKey(t),t]));
 
   function selectCollection(next) {
     collection = choice(next, collections, collections[0]);
@@ -111,6 +110,7 @@ const StudioMedia = (() => {
   }
   async function findTrack(t) {
     let track = library.find(x => trackKey(x) === t.key);
+    if (!track && demos.has(t.key)) track = demos.get(t.key);
     if (!track) {
       const common = {name:label(t.name,"Untitled"), artist:label(t.artist,"Local audio"), genre:label(t.genre),
         key:label(t.musicalKey), bpm:num(t.bpm,128,20,400)};
@@ -167,6 +167,9 @@ const StudioMedia = (() => {
       try { const track=await findTrack(t); if (track) {available.set(t.key,track); continue;} } catch {}
       missing.add(label(t.name,"Unavailable track"));
     }
+    library.splice(0,library.length,...available.values());
+    endAuto();
+    clearInterval(fadeTimer);
     decks.forEach(d => d.stop());
     name=label(doc.name,"Studio") || "Studio"; id=typeof doc.id==="string" ? doc.id : crypto.randomUUID(); handle=nextHandle;
     layoutPrefs=validatedLayout(doc.layout);
@@ -201,8 +204,7 @@ const StudioMedia = (() => {
   async function save(as = false) {
     let newName=name;
     if (as) {
-      newName=await ask("Save workspace as","Choose a name for this workspace.",["Cancel","Save"],{initial:name});
-      if (newName==="Cancel") return false;
+      newName=label($("workspaceName").value.trim(),name) || name;
     }
     if (!await StudioDialogs.permit("files")) return false;
     await readWindows(); const doc=snapshot();
@@ -218,24 +220,27 @@ const StudioMedia = (() => {
   }
   async function canLeave() {
     await readWindows();
-    if (playing() && await ask("Audio is playing","Stop the decks and leave this workspace?",["Cancel","Continue"])!=="Continue") return false;
-    if (!dirty()) return true;
+
+    if (!dirty() && !playing()) return true;
     const result=await ask("Unsaved changes","Save changes to "+name+" before leaving?",["Cancel","Don’t Save","Save"]);
     return result==="Don’t Save" || (result==="Save" && await save());
+  }
+  function preserveCurrent() {
+    if (dirty()) remember({...snapshot(),id:crypto.randomUUID(),name:name+" · Autosaved"});
   }
   async function open(raw, fileHandle=null) {
     let doc;
     try {doc=parse(raw);} catch {
-      if (await ask("Workspace unreadable","Open the default workspace instead?",["Cancel","Use defaults"])!=="Use defaults") return;
-      doc={...defaults,id:crypto.randomUUID()}; fileHandle=null;
+      status("Workspace unreadable. Your current mix is unchanged."); return;
     }
-    if (await canLeave()) { await apply(doc,fileHandle); remember(snapshot()); }
+    preserveCurrent(); await apply(doc,fileHandle); remember(snapshot());
   }
   async function run(fn) {
     if (busy) return;
     busy=true;dialog.close();
+    const loaded = StudioDialogs.loading();
     try {await fn();} catch {await ask("Workspace unavailable","The workspace operation could not finish. Check available storage and try again.",["OK"]);}
-    finally {busy=false;}
+    finally {loaded();busy=false;}
   }
   $("workspaceMenu").onclick=()=>{
     const list=$("wsRecent"); list.replaceChildren();
@@ -243,12 +248,14 @@ const StudioMedia = (() => {
       const btn=document.createElement("button");btn.textContent=label(doc.name,"Workspace");btn.onclick=()=>run(()=>open(doc));list.append(btn);
     }
     if (!list.children.length) list.textContent="No saved workspaces yet.";
+    $("workspaceName").value=name;
     $("wsHeading").textContent="Workspace · "+name; dialog.showModal();
   };
   $("wsSave").onclick=()=>run(()=>save()); $("wsSaveAs").onclick=()=>run(()=>save(true));
   $("wsNew").onclick=()=>run(async()=>{
-    const next=await ask("Create workspace","Name the new workspace.",["Cancel","Create"],{initial:"Untitled"});
-    if (next!=="Cancel" && await canLeave()) await apply({...defaults,name:next,id:crypto.randomUUID()},null);
+    const next=label($("workspaceName").value.trim()) || "Untitled";
+    preserveCurrent();
+    await apply({...defaults,name:next===name?"Untitled":next,id:crypto.randomUUID()},null);
   });
   $("wsOpen").onclick=()=>run(async()=>{
     if (!await StudioDialogs.permit("files")) return;
@@ -275,7 +282,7 @@ const StudioMedia = (() => {
   desktop?.onClose(close);
   window.addEventListener("keydown",e=>{
     if ((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==="s" && !document.querySelector("#studioPrompt[open]")) {
-      e.preventDefault();run(()=>save(e.shiftKey));
+      e.preventDefault(); if (e.shiftKey) { $("workspaceMenu").click(); $("workspaceName").select(); } else run(()=>save());
     }
   },true);
   if (!desktop) window.addEventListener("beforeunload",e=>{
@@ -286,9 +293,8 @@ const StudioMedia = (() => {
     let saved;
     try {saved=desktop?await desktop.readRecovery():localStorage.getItem("studio.recovery");} catch {}
     if (saved) {
-      if (await ask("Recover workspace","Restore the last autosaved session?",["Discard","Restore"])==="Restore") {
-        try {await apply(parse(saved),null); baseline="";} catch {await ask("Recovery unavailable","The saved session could not be read.",["OK"]);}
-      } else await recovery(null);
+      try { await apply(parse(saved),null); baseline=""; status("Recovered your last workspace."); }
+      catch { status("The saved session could not be read."); }
     }
     setInterval(async()=>{
       if (busy) return;

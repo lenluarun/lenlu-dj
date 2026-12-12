@@ -206,3 +206,18 @@ test("clampTenBandEq and computeReverbParams bound 10-band EQ and reverb paramet
   assert.deepEqual(rev, { enabled: true, decaySec: 4.5, preDelayMs: 0, dampHz: 12000, mix: 1 });
 });
 
+
+test("YouTube parsing keeps full provider pages and de-duplicates video IDs", () => {
+  const entries = Array.from({length: 40}, (_,i) => ({
+    videoRenderer: {videoId: String(i).padStart(11,"0"), title: {simpleText: "Track " + i}}
+  }));
+  const items = core.parseYouTubeSearchData([...entries,entries[3]], Number.MAX_SAFE_INTEGER);
+  assert.equal(items.length,40);
+  assert.equal(items[39].title,"Track 39");
+});
+
+test("YouTube master ramp follows the gain until it reaches silence", () => {
+  const levels = [1,.75,.5,.25,0].map(masterRampFactor =>
+    core.computeYouTubeEmbedVolume({ masterRampFactor }).volume);
+  assert.deepEqual(levels,[100,75,50,25,0]);
+});

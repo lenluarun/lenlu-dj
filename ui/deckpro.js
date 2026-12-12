@@ -2,13 +2,13 @@
 const part = (host, key, css) => DeckPro.part(host, key, css);
 const phaseRoot = document.querySelector(".phase");
 
-/* ── 0. Desktop App Input Lock (Disable Copy, Cut, Context Menu & Selection outside Inputs) ── */
+/* Text controls retain native editing and selection. */
 function isEditableTarget(el) {
   if (!el) return false;
   const tag = el.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
 }
-["copy", "cut", "selectstart", "contextmenu"].forEach((evName) => {
+["copy", "cut", "selectstart"].forEach((evName) => {
   document.addEventListener(evName, (e) => {
     if ((evName === "copy" || evName === "selectstart") && e.target?.closest?.("#manualBody")) return;
     if (!isEditableTarget(e.target)) e.preventDefault();
@@ -38,7 +38,7 @@ function switchWorkspacePage(label) {
   $("layoutPage").hidden = activeWorkspacePage !== "Layout";
   $("manualPage").hidden = activeWorkspacePage !== "Manual";
 
-  if (isBrowse) $("search")?.focus();
+  if (isBrowse) { render(); $("search")?.focus(); }
   if (activeWorkspacePage === "EQ") syncEqPageUi();
   if (activeWorkspacePage === "FX") syncFxStudioStems();
   if (activeWorkspacePage === "YouTube") window.PhaseYouTubeBridge?.syncPlayState?.();
@@ -584,7 +584,9 @@ function renderSamplerGridInto(hostEl, showShiftHint = true, bankOverride = null
     b.className = "s-pad" + (activePadHandles.has(pad.name) ? " active" : "");
     b.innerHTML = `<strong>${PhaseCore.escapeHtml(pad.name)}${hasCustom ? " ★" : ""}</strong><small>Pad ${idx + 1}${hasCustom ? " · Custom (Alt-click clear)" : showShiftHint ? " · Shift-click load" : ""}</small>`;
 
+    b.dataset.sampleName = pad.name;
     b.onpointerdown = (e) => {
+      if (e.button !== 0) return;
       const mode = $("samplerTriggerSelect")?.value || "on/off";
       if (showShiftHint && e.shiftKey) return;
       if (e.altKey && hasCustom) return;
@@ -595,7 +597,8 @@ function renderSamplerGridInto(hostEl, showShiftHint = true, bankOverride = null
         stopPadEntry(pad.name);
       }
     };
-    const releaseHold = () => {
+    const releaseHold = e => {
+      if (e.button > 0) return;
       const mode = $("samplerTriggerSelect")?.value || "on/off";
       if (mode === "hold") stopPadEntry(pad.name);
       else if (mode === "unmute") startSamplePad(pad, b, mode);
@@ -650,6 +653,7 @@ $("studioSamplerStop").onclick = stopAllSampler;
 $("samplerFileInput").onchange = async (e) => {
   const f = e.target.files[0];
   if (f && targetImportPad) {
+    const done = StudioDialogs.loading();
     try {
       customPadBuffers.set(targetImportPad, await ctx.decodeAudioData(await f.arrayBuffer()));
       renderSamplerGrid();
@@ -657,12 +661,12 @@ $("samplerFileInput").onchange = async (e) => {
       status(`Loaded custom sample onto ${targetImportPad}`);
     } catch {
       status("Could not decode custom sample.");
-    }
+    } finally {done();}
   }
   e.target.value = "";
 };
 
-/* ── 8. Ad-Free YouTube Deck Player Bridge ── */
+/* ── 8. YouTube Deck Player Bridge ── */
 const YT_STORAGE_KEY = "phase_yt_saved_v1";
 const ytDeckFrames = [null, null];
 const DEFAULT_YT_SUGGESTIONS = [
@@ -674,17 +678,18 @@ const DEFAULT_YT_SUGGESTIONS = [
 function loadSavedYtList() {
   try {
     const saved = JSON.parse(localStorage.getItem(YT_STORAGE_KEY) || "null");
-    if (Array.isArray(saved) && saved.length) {
+    if (Array.isArray(saved)) {
       return saved.map((x) => (x.id === "5qap5aO4i9A" ? DEFAULT_YT_SUGGESTIONS[0] : x));
     }
   } catch {}
   return DEFAULT_YT_SUGGESTIONS;
 }
+let ytNetworkActive = false;
 let ytSavedItems = loadSavedYtList();
 
 function saveYtList() {
   try {
-    localStorage.setItem(YT_STORAGE_KEY, JSON.stringify(ytSavedItems.slice(0, 20)));
+    localStorage.setItem(YT_STORAGE_KEY, JSON.stringify(ytSavedItems));
   } catch {}
 }
 
@@ -694,7 +699,7 @@ function ytPostMessage(deckIdx, func, args = []) {
   try {
     iframe.contentWindow.postMessage(
       JSON.stringify({ event: "command", func, args }),
-      "*"
+      "https://www.youtube-nocookie.com"
     );
   } catch {}
 }
@@ -709,24 +714,23 @@ window.PhaseYouTubeBridge = {
     }
     host.replaceChildren();
     const iframe = document.createElement("iframe");
-    const baseSrc =
-      track.embedUrl ||
-      `https://www.youtube-nocookie.com/embed/${track.youtubeId}?enablejsapi=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`;
-    const sep = baseSrc.includes("?") ? "&" : "?";
-    iframe.src = track.ytEmbedOnly ? `${baseSrc}${sep}mute=0` : `${baseSrc}${sep}mute=1`;
+    const url = new URL("https://www.youtube-nocookie.com/embed/" + encodeURIComponent(track.youtubeId));
+    url.search = new URLSearchParams({enablejsapi:1, playsinline:1, rel:0, mute:track.ytEmbedOnly?0:1});
+    if (/^https?:$/.test(location.protocol)) url.searchParams.set("origin", location.origin);
+    iframe.src = url.href;
+    host.classList.add("player-loading");
     iframe.allow = "autoplay; encrypted-media; picture-in-picture";
     iframe.referrerPolicy = "strict-origin-when-cross-origin";
     iframe.title = track.name;
     host.append(iframe);
     ytDeckFrames[deckIdx] = iframe;
     iframe.onload = () => {
-      const pushVol = () => {
-        if (!track.ytEmbedOnly) ytPostMessage(deckIdx, "mute");
-        else ytPostMessage(deckIdx, "unMute");
-        window.PhaseYouTubeBridge.syncVolumes();
-      };
-      setTimeout(pushVol, 300);
-      setTimeout(pushVol, 900);
+      if (ytDeckFrames[deckIdx] !== iframe) return;
+      host.classList.remove("player-loading");
+      const listen = () => iframe.contentWindow?.postMessage(JSON.stringify({event:"listening",id:deckIdx+1}),
+        "https://www.youtube-nocookie.com");
+      listen();
+      setTimeout(listen, 500);
     };
     window.PhaseYouTubeBridge.syncPlayState();
   },
@@ -750,7 +754,7 @@ window.PhaseYouTubeBridge = {
         crossGain: d.crossGain,
         masterRampFactor,
         masterVolume: masterVal,
-        muted: masterMuted,
+        muted: masterRampFactor <= .001,
       });
       if (res.muted) {
         ytPostMessage(idx, "mute");
@@ -782,7 +786,8 @@ window.PhaseYouTubeBridge = {
     ytDeckFrames[deckIdx] = null;
     if (titleEl) titleEl.textContent = `Empty`;
     if (host) {
-      host.innerHTML = `<div class="yt-empty">Load a YouTube link onto Deck ${deckName(deckIdx)} for ad-free playback.</div>`;
+      host.classList.remove("player-loading");
+      host.innerHTML = `<div class="yt-empty">Load a video on Deck ${deckName(deckIdx)}.</div>`;
     }
     window.PhaseYouTubeBridge.syncPlayState();
   },
@@ -796,6 +801,48 @@ window.PhaseYouTubeBridge = {
   },
 };
 
+window.addEventListener("message", event => {
+  if (event.origin !== "https://www.youtube-nocookie.com") return;
+  const i = ytDeckFrames.findIndex(frame => frame && frame.contentWindow === event.source);
+  if (i < 0) return;
+  const deck = decks[i], frame = ytDeckFrames[i];
+  if (!deck.track?.ytEmbedOnly) return;
+  let msg;
+  try { msg = JSON.parse(event.data); } catch { return; }
+  if (msg?.event === "onReady" || msg?.event === "initialDelivery") {
+    if (!frame.dataset.ready) {
+      frame.dataset.ready = "true";
+      for (const eventName of ["onStateChange","onError"]) ytPostMessage(i,"addEventListener",[eventName]);
+      if (deck.node) {
+        ytPostMessage(i,"seekTo",[deck.offset,true]);
+        ytPostMessage(i,"playVideo");
+      }
+      window.PhaseYouTubeBridge.syncVolumes();
+    }
+  }
+  if (msg?.event === "onError") {
+    deck.stop();
+    status("YouTube playback unavailable (" + msg.info + "). Try another video.");
+    return;
+  }
+  const info = msg?.info;
+  const state = msg?.event === "onStateChange" ? info : info?.playerState;
+  if (state === 0 && deck.node) {
+    if (deck.loopActive) { deck.seek(deck.loopStart); return; }
+    deck.stop(); deck.offset = 0;
+    document.dispatchEvent(new CustomEvent("deckended",{detail:deck}));
+    return;
+  }
+  if (Number.isFinite(info?.duration) && info.duration > 0) deck.track.videoDuration = info.duration;
+  if (Number.isFinite(info?.currentTime) && deck.node) {
+    if (deck.loopActive && info.currentTime >= deck.loopEnd) {
+      ytPostMessage(i,"seekTo",[deck.loopStart,true]);
+      deck.offset = deck.loopStart;
+    } else deck.offset = info.currentTime;
+    deck.started = ctx.currentTime;
+  }
+});
+
 function renderYtSavedList() {
   const list = $("ytSavedList");
   if (!list) return;
@@ -803,13 +850,14 @@ function renderYtSavedList() {
   ytSavedItems.forEach((item) => {
     const row = document.createElement("div");
     row.className = "yt-saved-item";
+    row.dataset.videoId = item.id;
     const safeTitle = PhaseCore.escapeHtml(item.title);
     const safeArtist = PhaseCore.escapeHtml(item.artist || "YouTube Audio");
     row.innerHTML = `
-      <img src="${localStorage.getItem("studio.permission.network") === "allow" ? "https://i.ytimg.com/vi/" + encodeURIComponent(item.id) + "/hqdefault.jpg" : "/icon.png"}" alt="" onerror="this.src='/icon.png'">
+      <img loading="lazy" src="${ytNetworkActive ? "https://i.ytimg.com/vi/" + encodeURIComponent(item.id) + "/hqdefault.jpg" : "/icon.png"}" alt="" onerror="this.src='/icon.png'">
       <div style="min-width:0">
         <strong>${safeTitle}</strong>
-        <small>${safeArtist} · Ad-Free Stream/Embed</small>
+        <small>${safeArtist}</small>
       </div>
       <div class="yt-item-btns">
         <button type="button" data-yt-a title="Load on Deck A">A</button>
@@ -829,8 +877,8 @@ function renderYtSavedList() {
 }
 
 async function resolveAndLoadYouTube(urlOrId, targetVal) {
-  if (!await StudioDialogs.permit("network")) return;
-
+  ytNetworkActive = true;
+  const done = StudioDialogs.loading();
   try {
     const res = await fetch(`/api/youtube/resolve?url=${encodeURIComponent(urlOrId)}`);
     const data = await res.json();
@@ -850,9 +898,10 @@ async function resolveAndLoadYouTube(urlOrId, targetVal) {
     }
 
     const bpm = decodedBuffer ? analyzeBpmFromBuffer(decodedBuffer) : 128;
-    const track = {
-      name: data.title || `YouTube (${data.id})`,
-      artist: data.artist || "YouTube Audio",
+    const meta = [...ytSearchItems,...ytSavedItems].find(x => x.id === data.id);
+    const track = library.find(t => t.youtubeId === data.id) || {
+      name: meta?.title || data.title || `YouTube (${data.id})`,
+      artist: meta?.artist || data.artist || "YouTube Audio",
       genre: "YouTube",
       youtubeId: data.id,
       ytEmbedOnly: !decodedBuffer,
@@ -864,8 +913,8 @@ async function resolveAndLoadYouTube(urlOrId, targetVal) {
       buffer: decodedBuffer || makeTimingBuffer(240, bpm),
     };
 
-    add(track);
-    activeCarouselIndex = library.length - 1;
+    if (!library.includes(track)) add(track);
+    activeCarouselIndex = library.indexOf(track);
     selectedTrack = track;
     refreshCarousel();
     render();
@@ -879,13 +928,13 @@ async function resolveAndLoadYouTube(urlOrId, targetVal) {
       const idx = Number(targetVal);
       track._autoPlayOnLoad = true;
       decks[idx].load(track);
-      status(`Loaded on Deck ${deckName(idx)} (Ad-Free)`);
+      status(`Loaded on Deck ${deckName(idx)}`);
     } else {
       status("Added to Library & Song Slider");
     }
   } catch (err) {
     status("Failed: " + err.message);
-  }
+  } finally { done(); }
 }
 
 let ytSearchItems = [];
@@ -912,11 +961,12 @@ function renderYtSearchResults() {
   ytSearchItems.forEach((item) => {
     const row = document.createElement("div");
     row.className = "yt-saved-item";
+    row.dataset.videoId = item.id;
     const safeTitle = PhaseCore.escapeHtml(item.title);
     const safeArtist = PhaseCore.escapeHtml(item.artist || "YouTube");
     const safeDur = PhaseCore.escapeHtml(item.duration || "");
     row.innerHTML = `
-      <img src="${localStorage.getItem("studio.permission.network") === "allow" ? "https://i.ytimg.com/vi/" + encodeURIComponent(item.id) + "/hqdefault.jpg" : "/icon.png"}" alt="" onerror="this.src='/icon.png'">
+      <img loading="lazy" src="${ytNetworkActive ? "https://i.ytimg.com/vi/" + encodeURIComponent(item.id) + "/hqdefault.jpg" : "/icon.png"}" alt="" onerror="this.src='/icon.png'">
       <div style="min-width:0">
         <strong>${safeTitle}</strong>
         <small>${safeArtist}${safeDur ? " · " + safeDur : ""}</small>
@@ -939,29 +989,56 @@ function renderYtSearchResults() {
   });
 }
 
-async function searchYouTubeSongs(rawQuery) {
-  if (!await StudioDialogs.permit("network")) return;
+let ytQuery = "", ytOffset = 0, ytMore = false, ytPending;
+function moreResultsButton() {
+  if (!ytMore) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "yt-more";
+  button.textContent = "Load more results";
+  button.onclick = () => searchYouTubeSongs(ytQuery, true);
+  $("ytSearchResults").append(button);
+}
+async function searchYouTubeSongs(rawQuery, append = false) {
   const q = String(rawQuery || "").trim();
-
-  if (!q) {
-    status("Enter a song name or artist to search.");
-    $("ytSearchInput")?.focus();
-    return;
-  }
+  if (!q) { $("ytSearchInput").focus(); return status("Enter a song or artist."); }
+  if (append && ytPending) return;
+  ytNetworkActive = true;
   setYtPanelMode("search");
-
+  ytPending?.abort();
+  const request = ytPending = new AbortController();
+  const host = $("ytSearchResults");
+  const done = StudioDialogs.loading();
+  if (!append) {
+    ytQuery = q; ytOffset = 0; ytSearchItems = []; ytMore = false;
+    host.replaceChildren(); host.scrollTop = 0;
+  }
+  host.setAttribute("aria-busy","true");
   try {
-    const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+    const res = await fetch("/api/youtube/search?" + new URLSearchParams({q,offset:ytOffset}), {signal:request.signal});
     const data = await res.json();
-    if (!res.ok || data.error) {
-      status(data.error || "Search unavailable");
-      return;
+    if (request !== ytPending) return;
+    if (!res.ok || !Array.isArray(data.results)) throw Error(data.error || "Search unavailable");
+    const seen = new Set(ytSearchItems.map(t => t.id));
+    for (const item of data.results) {
+      if (!/^[\w-]{11}$/.test(item.id) || seen.has(item.id)) continue;
+      seen.add(item.id); ytSearchItems.push(item);
     }
-    ytSearchItems = Array.isArray(data.results) ? data.results : [];
+    ytOffset += data.results.length;
+    ytMore = !!data.hasMore && data.results.length > 0;
+    const top = host.scrollTop;
     renderYtSearchResults();
-    status(`${ytSearchItems.length} result${ytSearchItems.length === 1 ? "" : "s"} found`);
-  } catch (err) {
-    status("Search failed: " + err.message);
+    moreResultsButton();
+    host.scrollTop = top;
+    if (!ytSearchItems.length) host.textContent = "No videos found. Try another search.";
+  } catch (error) {
+    if (!request.signal.aborted) {
+      if (!append) host.textContent = "Search unavailable. Retry or paste a link.";
+      status(error.message);
+    }
+  } finally {
+    done();
+    if (ytPending === request) { ytPending = null; host.removeAttribute("aria-busy"); }
   }
 }
 
@@ -1503,6 +1580,7 @@ function applyAllCardPrefs(refreshManager = true) {
   phaseRoot.style.setProperty("--col-carousel", `${Math.round(610 * cScale)}fr`);
   phaseRoot.style.setProperty("--col-browser", `${Math.round(1062 * bScale)}fr`);
 
+  phaseRoot.style.setProperty("--yt-height", getCardPref("ytDeckA").heightPx ? getCardPref("ytDeckA").heightPx+"px" : "");
   const ytDeckScale = ((getCardPref("ytDeckA").widthScale ?? 1) + (getCardPref("ytDeckB").widthScale ?? 1)) / 2;
   const ytQueueScale = getCardPref("ytQueue").widthScale ?? 1;
   const ytPct = Math.max(20, Math.min(50, Math.round(40 * ytDeckScale / ytQueueScale)));
@@ -1620,7 +1698,7 @@ function openCardPopover(cardId, anchorEl) {
 function attachCardHandles() {
   document.querySelectorAll("[data-card-id]").forEach((el) => {
     const id = el.dataset.cardId;
-    if (el.querySelector(":scope > .split-handle")) return;
+    if (el.querySelector(":scope > .card-cfg-btn")) return;
 
     const cfg = document.createElement("button");
     cfg.type = "button";
@@ -1635,11 +1713,12 @@ function attachCardHandles() {
 
     el.append(cfg);
     const sides = ["carousel", "browser", "sources", "manualNav", "settingsNav", "ytQueue", "history"];
-    const axes = id === "overview" ? ["y"] : ["x", "y"];
+    const axes = id === "overview" || id === "ytDeckA" ? ["y"] :
+      id === "ytDeckB" ? [] : ["x", "y"];
     axes.forEach(axis => {
       const key = axis === "x" ? "widthScale" : "heightPx";
       new Resizable(el, axis, {
-        reverse: axis === "x" && ["deckB","browser","eqDeckB","fxSampler","ytQueue"].includes(id),
+        reverse: axis === "x" && ["ytQueue"].includes(id),
         read: () => ({ ...getCardPref(id) }),
         update: (pref, size, delta) => {
           const value = axis === "x" ? (pref.widthScale ?? 1) * (1 + 2 * delta / Math.max(1, size))
@@ -1982,7 +2061,11 @@ function renderSettingsBody() {
       ctrl.max = item.max;
       ctrl.step = item.step;
       ctrl.value = cur;
-      ctrl.onchange = () => window.PhaseSettings.set(item.key, Number(ctrl.value));
+      ctrl.onchange = () => {
+        const value = ctrl.value === "" ? item.def : Math.max(item.min,Math.min(item.max,Number(ctrl.value)));
+        ctrl.value = value;
+        window.PhaseSettings.set(item.key, value);
+      };
     } else {
       ctrl = document.createElement("input");
       ctrl.type = "text";
@@ -2032,7 +2115,7 @@ $("brand").onclick = () => {
         "- Drag cover art or library rows onto Deck A / B",
         "10-Band EQ & Reverbs",
         "- Dedicated per-deck 10-band EQ & convolution reverbs",
-        "Ad-Free YouTube & Manual",
+        "YouTube & Manual",
         "- Mix YouTube unmuted at 100%, customize cards & shortcuts",
       ],
       (row) => {
@@ -2049,3 +2132,113 @@ $("aboutOpenManualBtn")?.addEventListener("click", () => {
   $("about").close();
   switchWorkspacePage("Manual");
 });
+
+// The menu holds track objects, so sorting the table cannot retarget an action.
+(() => {
+  const menu = document.createElement("div");
+  menu.className = "track-menu";
+  menu.setAttribute("role", "menu");
+  menu.hidden = true;
+  phaseRoot.append(menu);
+  let origin;
+  function close() {
+    menu.hidden = true;
+    menu.replaceChildren();
+  }
+  function action(label, run, danger = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role","menuitem");
+    button.textContent = label;
+    if (danger) button.className = "danger";
+    button.onclick = () => { close(); run(); };
+    menu.append(button);
+  }
+  function removeTrack(track) {
+    const i = library.indexOf(track);
+    if (i < 0) return;
+    library.splice(i,1);
+    if (selectedTrack === track) selectedTrack = library[Math.min(i,library.length-1)] || null;
+    activeCarouselIndex = Math.max(0,library.indexOf(selectedTrack));
+    refreshCarousel(); render(); pushRemoteState();
+    status("Removed from library. Original file kept.");
+  }
+  document.addEventListener("contextmenu", e => {
+    close();
+    const sample = e.target.closest("[data-sample-name]");
+    if (isEditableTarget(e.target) || (e.target.closest("dialog") && !sample)) return;
+    (e.target.closest("dialog") || phaseRoot).append(menu);
+    const row = e.target.closest("[data-track-index]");
+    const yt = e.target.closest("[data-video-id]");
+    const slot = e.target.closest("[data-yt-deck],.deck[data-deck]");
+    const index = slot ? Number(slot.dataset.ytDeck ?? (slot.dataset.deck === "a" ? 0 : 1)) : -1;
+    const deck = decks[index];
+    if (slot?.hasAttribute("data-yt-deck") && !deck.track?.youtubeId) return;
+    const track = row ? library[Number(row.dataset.trackIndex)] :
+      e.target.closest("#coverCarousel") ? library[activeCarouselIndex] : deck?.track;
+    if (sample) {
+      const name = sample.dataset.sampleName;
+      action("Load sample", () => {targetImportPad = name; $("samplerFileInput").click();});
+      action("Stop sample", () => stopPadEntry(name));
+      if (customPadBuffers.has(name)) {
+        for (const i of [0,1]) action("Load on Deck " + deckName(i), () => {
+          const buffer = customPadBuffers.get(name);
+          const track = library.find(t=>t.buffer===buffer) ||
+            {name,artist:"Sampler",genre:"Sample",buffer,bpm:analyzeBpmFromBuffer(buffer),key:estimateKey(name)};
+          if (!library.includes(track)) { add(track); refreshCarousel(); }
+          decks[i].load(track);
+        });
+        action("Delete custom sample", () => { stopPadEntry(name); sample.dispatchEvent(new MouseEvent("click",{altKey:true})); },true);
+      }
+    } else if (deck?.padMode === "cue" && e.target.closest(".pads button") && track) {
+      const pad = e.target.closest(".pads button");
+      action("Set or recall cue", () => pad.click());
+      action("Delete cue", () => pad.dispatchEvent(new MouseEvent("click",{shiftKey:true})),true);
+    } else if (yt) {
+      const videoId = yt.dataset.videoId;
+      for (const i of [0,1]) action("Load on Deck " + deckName(i), () => resolveAndLoadYouTube(videoId,String(i)));
+      if (yt.closest("#ytSavedList")) {
+        action("Delete from queue", () => { yt.querySelector("[data-yt-del]").click(); render(); }, true);
+      } else {
+        action("Add to mix queue", () => yt.querySelector("[data-yt-q]").click());
+        action("Hide result", () => { ytSearchItems = ytSearchItems.filter(t => t.id !== videoId); yt.remove(); });
+      }
+    } else if (track) {
+      if (deck) {
+        action(deck.node ? "Pause" : "Play", () => deck.node ? deck.stop() : deck.play());
+        action("Move to Deck " + deckName(1-index), () => {
+          const target = decks[1-index], position = deck.pos(), playing = !!deck.node;
+          target.stop(); deck.unload(); target.load(track); target.seek(position);
+          if (playing) target.play();
+        });
+        action("Unload deck", () => deck.unload(), true);
+      } else {
+        for (const i of [0,1]) action("Load on Deck " + deckName(i), () => decks[i].load(track));
+        action(track.fav ? "Remove from favorites" : "Add to favorites", () => { track.fav = !track.fav; render(); });
+        action("Delete from library", () => removeTrack(track), true);
+      }
+    } else if (slot && selectedTrack) {
+      action("Load selected track", () => deck.load(selectedTrack));
+    } else if (e.target.closest("#librarySection")) {
+      action("Import tracks", () => $("files").click());
+      action("Search library", () => $("search").focus());
+    } else return;
+    e.preventDefault();
+    origin = document.activeElement;
+    menu.hidden = false;
+    menu.style.left = Math.max(4, Math.min(e.clientX,innerWidth-menu.offsetWidth-8))+"px";
+    menu.style.top = Math.max(4, Math.min(e.clientY,innerHeight-menu.offsetHeight-8))+"px";
+    menu.firstElementChild.focus({preventScroll:true});
+  });
+  document.addEventListener("pointerdown", e => { if (!menu.contains(e.target)) close(); },true);
+  window.addEventListener("blur",close);
+  window.addEventListener("resize",close);
+  document.addEventListener("wheel",close,{passive:true,capture:true});
+  menu.onkeydown = e => {
+    if (e.key === "Escape" || e.key === "Tab") { close(); origin?.focus(); }
+    else if (e.key === "ArrowDown") (e.target.nextElementSibling || menu.firstElementChild).focus();
+    else if (e.key === "ArrowUp") (e.target.previousElementSibling || menu.lastElementChild).focus();
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+})();
