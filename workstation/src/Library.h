@@ -1,4 +1,5 @@
 #pragma once
+#include "Pads.h"
 #include <memory>
 #include <sqlite3.h>
 #include <stdexcept>
@@ -41,9 +42,42 @@ public:
     if (sqlite3_exec(
             ptr,
             "CREATE TABLE IF NOT EXISTS media(path TEXT PRIMARY KEY,title TEXT "
-            "NOT NULL,opened INTEGER NOT NULL,loads INTEGER NOT NULL)",
+            "NOT NULL,opened INTEGER NOT NULL,loads INTEGER NOT NULL);"
+            "CREATE TABLE IF NOT EXISTS pads(path TEXT NOT NULL,slot INTEGER "
+            "NOT NULL CHECK(slot BETWEEN 0 AND 7),"
+            "start REAL NOT NULL,stop REAL NOT NULL,PRIMARY KEY(path,slot))",
             nullptr, nullptr, nullptr) != SQLITE_OK)
       throw std::runtime_error("Library unavailable");
+  }
+  void store(const std::string &path, size_t index, Marker marker) {
+    if (index >= 8)
+      throw std::out_of_range("Pad index");
+    auto s = prepare(marker.start < 0
+                         ? "DELETE FROM pads WHERE path=?1 AND slot=?2"
+                         : "INSERT OR REPLACE INTO pads VALUES(?1,?2,?3,?4)");
+    bind(s.get(), 1, path);
+    if (sqlite3_bind_int(s.get(), 2, int(index)) != SQLITE_OK ||
+        (marker.start >= 0 &&
+         (sqlite3_bind_double(s.get(), 3, marker.start) != SQLITE_OK ||
+          sqlite3_bind_double(s.get(), 4, marker.end) != SQLITE_OK)) ||
+        sqlite3_step(s.get()) != SQLITE_DONE)
+      throw std::runtime_error("Could not save pad");
+  }
+  Pads::Bank pads(const std::string &path, double length) {
+    Pads::Bank bank{};
+    auto s = prepare("SELECT slot,start,stop FROM pads WHERE path=?1");
+    bind(s.get(), 1, path);
+    int result;
+    while ((result = sqlite3_step(s.get())) == SQLITE_ROW) {
+      auto i = size_t(sqlite3_column_int(s.get(), 0));
+      Marker m{sqlite3_column_double(s.get(), 1),
+               sqlite3_column_double(s.get(), 2)};
+      if (i < bank.size() && m.valid(length))
+        bank[i] = m;
+    }
+    if (result != SQLITE_DONE)
+      throw std::runtime_error("Could not read pads");
+    return bank;
   }
   void remember(const Track &track) {
     auto s = prepare(

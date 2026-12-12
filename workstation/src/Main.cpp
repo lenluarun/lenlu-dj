@@ -26,6 +26,8 @@ public:
     waitForThreadToExit(-1);
   }
   StreamCache cache;
+  std::string path;
+  Pads::Bank initial{};
 
 private:
   std::unique_ptr<juce::AudioFormatReader> format;
@@ -87,6 +89,9 @@ enum class Op {
   level,
   reverse,
   cue,
+  clearPad,
+  undoPad,
+  redoPad,
   loop,
   bpm,
   downbeat,
@@ -118,7 +123,7 @@ struct Voice {
   Source *source{};
   double frame{}, pitch{1}, level{0.8}, direction{1}, begin{}, end{};
   BeatGrid grid;
-  std::array<double, 8> cues{{-1, -1, -1, -1, -1, -1, -1, -1}};
+  Pads pads;
   bool playing{}, quantized{true}, pfl{};
 };
 
@@ -148,6 +153,10 @@ public:
       row.title.setText("Deck " + juce::String(i + 1),
                         juce::dontSendNotification);
       show(row.title);
+      show(row.undo);
+      show(row.redo);
+      bind(row.undo, i, Op::undoPad);
+      bind(row.redo, i, Op::redoPad);
       show(row.side);
       row.side.addItemList({"A", "B", "Thru"}, 1);
       row.side.setSelectedId(i % 2 + 1, juce::dontSendNotification);
@@ -207,7 +216,12 @@ public:
         auto &pad = row.cues[k];
         pad.setButtonText(juce::String(k + 1));
         show(pad);
-        bind(pad, i, Op::cue, k);
+        pad.onClick = [this, i, k] {
+          submit({juce::ModifierKeys::getCurrentModifiers().isShiftDown()
+                      ? Op::clearPad
+                      : Op::cue,
+                  i, double(k)});
+        };
       }
     }
     slider(cross, 0, 1, .5, [this](double v) { submit({Op::cross, 0, v}); });
@@ -402,7 +416,9 @@ public:
     stopTimer();
     deviceManager.removeAudioCallback(this);
     deviceManager.closeAudioDevice();
-    workers.removeAllJobs(true, -1);
+    drainPads();
+    while (workers.getNumJobs() > 0)
+      juce::Thread::sleep(2);
   }
   void audioDeviceAboutToStart(juce::AudioIODevice *dev) override {
     sampleRate = dev->getCurrentSampleRate();
@@ -472,6 +488,15 @@ public:
           v.playing = false;
         }
       }
+      int mask = 0;
+      for (int k = 0; k < 8; ++k) {
+        auto &m = v.pads.bank[k];
+        if (m.start >= 0)
+          mask |= 1 << k;
+        if (m.end > 0)
+          mask |= 1 << (8 + k);
+      }
+      padMasks[i].store(mask);
       peaks[i].store(static_cast<int>(1000 * std::min(1.f, peak)));
       positions[i].store(static_cast<int>(10000 * v.frame / src->length));
     }
@@ -529,6 +554,8 @@ public:
       r.side.setBounds(header.removeFromRight(80));
       r.beats.setBounds(header.removeFromRight(115));
       r.meter.setBounds(header.removeFromRight(150).reduced(6, 6));
+      r.redo.setBounds(header.removeFromRight(60));
+      r.undo.setBounds(header.removeFromRight(60));
       r.title.setBounds(header);
       r.wave->setBounds(strip.removeFromTop(std::max(12, h - 135)));
       auto controls = strip.removeFromTop(26);
@@ -557,6 +584,7 @@ private:
     double peak = 0;
     juce::ProgressBar meter{peak};
     juce::ComboBox side, beats;
+    juce::TextButton undo{"Undo"}, redo{"Redo"};
     juce::Label title;
     juce::TextButton load{"Load"}, play{"Play / pause"}, back{"Reverse"},
         loop{"Loop"}, sync{"Sync"}, pfl{"Cue bus"}, grid{"Downbeat"},
@@ -589,6 +617,27 @@ private:
   std::array<std::shared_ptr<Source>, 4> current{};
   std::vector<std::shared_ptr<Source>> retired;
   Mailbox<Change, 256> commands;
+  struct PadEdit {
+    Source *source{};
+    size_t index{};
+    Marker marker{};
+  };
+  Mailbox<PadEdit, 512> edits;
+  std::atomic<bool> saveError{false};
+  std::array<std::atomic<int>, 4> padMasks{};
+  void drainPads() {
+    PadEdit edit;
+    while (edits.pop(edit)) {
+      workers.addJob([this, path = edit.source->path, index = edit.index,
+                      marker = edit.marker] {
+        try {
+          Library(dbPath()).store(path, index, marker);
+        } catch (const std::exception &) {
+          saveError.store(true);
+        }
+      });
+    }
+  }
   juce::ThreadPool workers{1};
   Mixer mixer;
   std::array<Mixer::Side, 4> sides{
@@ -663,6 +712,7 @@ private:
       fresh.quantized = v.quantized;
       v = fresh;
       v.source = c.source;
+      v.pads.bank = c.source->initial;
       v.grid.rate = c.source->rate;
       active[c.deck].store(c.source);
       return;
@@ -723,14 +773,29 @@ private:
       v.grid.origin = v.frame;
       break;
 
+    case Op::undoPad:
+    case Op::redoPad:
+    case Op::clearPad:
     case Op::cue: {
-      auto &cue = v.cues[static_cast<size_t>(c.value)];
-      if (cue < 0)
-        cue = point;
-      else {
-        v.frame = cue;
-        v.end = 0;
+      auto k = size_t(c.value);
+      if (c.op == Op::undoPad || c.op == Op::redoPad) {
+        if (!v.pads.step(c.op == Op::redoPad, k))
+          break;
+      } else if (c.op == Op::clearPad) {
+        if (v.pads.bank[k].start < 0)
+          break;
+        v.pads.write(k, {});
+      } else if (v.pads.bank[k].start < 0) {
+        v.pads.write(k, v.end > v.begin ? Marker{v.begin, v.end}
+                                        : Marker{point, 0});
+      } else {
+        const auto &m = v.pads.bank[k];
+        v.frame = v.begin = m.start;
+        v.end = m.end;
+        break;
       }
+      if (!edits.push({v.source, k, v.pads.bank[k]}))
+        saveError.store(true);
       break;
     }
     case Op::loop:
@@ -856,12 +921,16 @@ private:
       auto src = reader && reader->lengthInSamples > 0
                      ? std::make_shared<Source>(std::move(reader))
                      : nullptr;
+      if (src)
+        src->path = file.getFullPathName().toStdString();
       bool saved = true;
       try {
-        if (src)
-          Library(dbPath()).remember(
-              {file.getFileNameWithoutExtension().toStdString(),
-               file.getFullPathName().toStdString()});
+        if (src) {
+          Library db(dbPath());
+          src->initial = db.pads(src->path, double(src->length));
+          db.remember(
+              {file.getFileNameWithoutExtension().toStdString(), src->path});
+        }
       } catch (const std::exception &) {
         saved = false;
       }
@@ -901,6 +970,16 @@ private:
     for (int i = 0; i < 4; ++i) {
       auto &row = rows[i];
       row.peak = std::max(row.peak * .93, peaks[i].load() / 1000.);
+      int mask = padMasks[i].load();
+      for (int k = 0; k < 8; ++k) {
+        auto &pad = row.cues[k];
+        pad.setToggleState((mask & (1 << k)) != 0, juce::dontSendNotification);
+        auto label = juce::String(k + 1);
+        if (mask & (1 << (k + 8)))
+          label += " Loop";
+        if (pad.getButtonText() != label)
+          pad.setButtonText(label);
+      }
       int state = flags[i].load();
       for (auto *b : {&row.play, &row.back, &row.loop, &row.pfl, &row.quant}) {
         b->setToggleState((state & 1) != 0, juce::dontSendNotification);
@@ -913,8 +992,14 @@ private:
         rows[i].seek.setValue(positions[i].load() / 10000.,
                               juce::dontSendNotification);
     }
+    // An edit holds its source until the last load acknowledgement above.
+    drainPads();
     if (caughtUp)
       retired.clear();
+    if (saveError.exchange(false))
+      juce::AlertWindow::showMessageBoxAsync(
+          juce::MessageBoxIconType::WarningIcon, "Could not save pads",
+          "Check free space and library permissions.");
   }
 };
 
