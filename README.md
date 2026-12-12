@@ -10,7 +10,7 @@ Download the file for your computer from [GitHub Releases](https://github.com/le
 | --- | --- | --- |
 | Windows x64 | Run the setup EXE | Open **Lenlu DJ** from Start |
 | macOS, Apple silicon or Intel | Open the universal PKG | Open **Lenlu DJ** in Applications |
-| Linux x64 desktop | Run `sudo sh ./Lenlu-DJ-1.5.0-Linux-x64.run` | Open **Lenlu DJ** from the applications menu or run `lenlu-dj` |
+| Linux x64 desktop | Run `sudo sh ./Lenlu-DJ-1.5.1-Linux-x64.run` | Open **Lenlu DJ** from the applications menu or run `lenlu-dj` |
 
 Windows and macOS installers ship without publisher certificates. The Mac app is ad-hoc signed. Each release includes SHA-256 checksums.
 
@@ -44,4 +44,4 @@ For a native installer, install the desktop build dependencies with `npm ci --pr
 
 ## Releases
 
-The GitHub Actions workflow tests the console and Rust DSP, builds one installer per platform and launches each installed application. A matching `vMAJOR.MINOR.PATCH` tag publishes the three installers and their checksums after all three installation checks pass. Installer versions are defined in the Rust, root and desktop package manifests. Install this desktop generation manually when upgrading from the earlier Python desktop releases.
+The GitHub Actions workflow tests the console and Rust DSP, builds one installer per platform and launches each installed application. A push to `main` with a new version publishes the three verified desktop installers and their checksums under the matching `vMAJOR.MINOR.PATCH` tag. You can also run **Rust desktop installers** manually on `main` or push a matching tag. Reruns preserve published assets. Pull requests only test builds. The separate C++ workstation has its own CI checks. Installer versions are defined in the Rust, root and desktop package manifests. Install this desktop generation manually when upgrading from the earlier Python desktop releases.

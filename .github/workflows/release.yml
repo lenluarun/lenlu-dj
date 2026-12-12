@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   check:
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -26,8 +28,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --locked --manifest-path src-rust/Cargo.toml
       - name: Check release version
-        if: startsWith(github.ref, 'refs/tags/')
-        run: node -e "if ('v'+require('./desktop/package.json').version !== process.env.GITHUB_REF_NAME) process.exit(1)"
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./desktop/package.json').version")
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          test "$version" = "$(node -p "require('./package.json').version")"
+          grep -Fx "version = \"$version\"" src-rust/Cargo.toml
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   installers:
     needs: check
@@ -73,12 +84,16 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: installers
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [check, installers]
+    concurrency:
+      group: desktop-release-${{ needs.check.outputs.version }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: installer-*
@@ -88,10 +103,5 @@ jobs:
         working-directory: installers
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          assets=("Lenlu-DJ-${GITHUB_REF_NAME#v}-Windows-x64.exe" "Lenlu-DJ-${GITHUB_REF_NAME#v}-macOS-universal.pkg" "Lenlu-DJ-${GITHUB_REF_NAME#v}-Linux-x64.run")
-          sha256sum "${assets[@]}" > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Lenlu DJ $GITHUB_REF_NAME" --notes "Install the single package for your desktop. On Linux, run sudo sh followed by the .run filename. macOS supports Intel and Apple silicon. Windows and macOS packages are unsigned. The Rust engine, desktop runtime, online search helper and Inter font are bundled. Workspaces, local tracks and mixing work offline."
-          gh release upload "$GITHUB_REF_NAME" "${assets[@]}" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          VERSION: ${{ needs.check.outputs.version }}
+        run: bash ../packaging/publish.sh

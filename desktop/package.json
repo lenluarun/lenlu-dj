@@ -1,7 +1,7 @@
 {
   "name": "lenlu-dj-studio",
   "productName": "Lenlu DJ",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Two-deck performance mixer with a native Rust engine",
   "author": "Lenlu Groups <275402131+lenluarun@users.noreply.github.com>",
   "homepage": "https://github.com/lenluarun/lenlu-dj",
