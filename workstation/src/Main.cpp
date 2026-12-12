@@ -4,6 +4,7 @@
 #include "Effects.h"
 #include "Engine.h"
 #include "Library.h"
+#include "Mixer.h"
 #include "Recorder.h"
 #include "Stage.h"
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -94,6 +95,12 @@ enum class Op {
   jump,
   pfl,
   cross,
+  master,
+  booth,
+  blend,
+  split,
+  curve,
+  assign,
   bass,
   mid,
   high,
@@ -141,6 +148,22 @@ public:
       row.title.setText("Deck " + juce::String(i + 1),
                         juce::dontSendNotification);
       show(row.title);
+      show(row.side);
+      row.side.addItemList({"A", "B", "Thru"}, 1);
+      row.side.setSelectedId(i % 2 + 1, juce::dontSendNotification);
+      row.side.onChange = [this, i] {
+        submit({Op::assign, i, double(rows[i].side.getSelectedItemIndex())});
+      };
+      show(row.beats);
+      row.beats.addItemList({"1/32 beat", "1/16 beat", "1/8 beat", "1/4 beat",
+                             "1/2 beat", "1 beat", "2 beats", "4 beats",
+                             "8 beats", "16 beats", "32 beats"},
+                            1);
+      row.beats.setSelectedId(8);
+      show(row.meter);
+      row.meter.setTextToDisplay(" ");
+      row.meter.setColour(juce::ProgressBar::foregroundColourId,
+                          juce::Colour(0xff59d9d3));
       show(row.load);
       show(row.play);
       show(row.back);
@@ -154,12 +177,20 @@ public:
       row.load.onClick = [this, i] { open(i); };
       bind(row.play, i, Op::play);
       bind(row.back, i, Op::reverse);
-      bind(row.loop, i, Op::loop, 4);
+      auto length = [this, i] {
+        return std::ldexp(1., rows[i].beats.getSelectedId() - 6);
+      };
+      row.loop.onClick = [this, i, length] { submit({Op::loop, i, length()}); };
+      show(row.rewind);
+      row.rewind.onClick = [this, i, length] {
+        submit({Op::jump, i, -length()});
+      };
+      row.jump.onClick = [this, i, length] { submit({Op::jump, i, length()}); };
       bind(row.sync, i, Op::sync);
       bind(row.pfl, i, Op::pfl);
       bind(row.grid, i, Op::downbeat);
       bind(row.quant, i, Op::quantize);
-      bind(row.jump, i, Op::jump, 4);
+
       slider(row.pitch, -50, 50, 0,
              [this, i](double v) { submit({Op::pitch, i, 1 + v / 100}); });
       slider(row.level, 0, 1, .8,
@@ -181,6 +212,26 @@ public:
     }
     slider(cross, 0, 1, .5, [this](double v) { submit({Op::cross, 0, v}); });
     cross.setName("Crossfader");
+    show(curve);
+    curve.addItemList({"Equal power", "Smooth", "Sharp cut"}, 1);
+    curve.setSelectedId(1, juce::dontSendNotification);
+    curve.onChange = [this] {
+      submit({Op::curve, 0, double(curve.getSelectedItemIndex())});
+    };
+    show(split);
+    split.onClick = [this] {
+      if (submit({Op::split}))
+        split.setToggleState(!split.getToggleState(),
+                             juce::dontSendNotification);
+    };
+    slider(master, 0, 1, .85, [this](double v) { submit({Op::master, 0, v}); });
+    slider(booth, 0, 1, .75, [this](double v) { submit({Op::booth, 0, v}); });
+    slider(blend, 0, 1, 0, [this](double v) { submit({Op::blend, 0, v}); });
+    master.setTextValueSuffix(" Master");
+    booth.setTextValueSuffix(" Booth");
+    blend.setTextValueSuffix(" Cue to mix");
+    for (auto *control : {&master, &booth, &blend})
+      control->setTextBoxStyle(juce::Slider::TextBoxRight, false, 114, 22);
     show(midiDevices);
     show(learn);
     show(action);
@@ -334,14 +385,14 @@ public:
     device.onClick = [this] {
       juce::DialogWindow::LaunchOptions box;
       box.content.setOwned(new juce::AudioDeviceSelectorComponent(
-          deviceManager, 0, 0, 2, 4, true, true, true, false));
+          deviceManager, 0, 0, 2, 6, true, true, true, false));
       box.content->setSize(560, 420);
       box.dialogTitle = "Audio outputs";
       box.dialogBackgroundColour = juce::Colours::darkgrey;
       box.launchAsync();
     };
     gpu.attachTo(*this);
-    setSize(1100, 820);
+    setSize(1100, 860);
     deviceManager.initialiseWithDefaultDevices(0, 2);
     deviceManager.addAudioCallback(this);
     startTimerHz(60);
@@ -375,17 +426,21 @@ public:
       auto &v = voices[i];
       auto *src = v.source;
       float peak = 0;
+      flags[i].store(int(v.playing) | (int(v.direction < 0) << 1) |
+                     (int(v.end > v.begin) << 2) | (int(v.pfl) << 3) |
+                     (int(v.quantized) << 4));
       if (!src)
         continue;
       src->cache.wanted.store(static_cast<int64_t>(v.frame));
-      const double angle = crossValue * 1.5707963267948966;
-      const auto gain = static_cast<float>(
-          v.level * (i % 2 ? std::sin(angle) : std::cos(angle)));
+      const auto gain = float(v.level) * mixer.gain(sides[i]);
+      src->cache.wrap.store(v.end > v.begin
+                                ? int64_t(v.direction > 0 ? v.begin : v.end - 1)
+                                : -1);
       for (int n = 0; n < count && v.playing; ++n) {
         float l = 0, r = 0, l2 = 0, r2 = 0;
         auto at = static_cast<int64_t>(v.frame);
         auto next = std::min(at + 1, src->length - 1);
-        if (v.end > v.begin && next >= v.end)
+        if (v.direction > 0 && v.end > v.begin && next >= v.end)
           next = static_cast<int64_t>(v.begin);
         if (!src->cache.sample(at, l, r) || !src->cache.sample(next, l2, r2)) {
           misses.fetch_add(1);
@@ -421,9 +476,11 @@ public:
       positions[i].store(static_cast<int>(10000 * v.frame / src->length));
     }
     if (numOutputs >= 2 && outputs[0] && outputs[1])
-      for (int n = 0; n < count; ++n)
+      for (int n = 0; n < count; ++n) {
         racks[4].process(outputs[0][n], outputs[1][n],
                          voices[0].grid.bpm * voices[0].pitch);
+        mixer.route(outputs, numOutputs, n);
+      }
     for (int ch = 0; ch < numOutputs; ++ch) {
       auto *samples = outputs[ch];
       if (!samples)
@@ -454,7 +511,13 @@ public:
     target.setBounds(lib.removeFromRight(100));
     recall.setBounds(lib.removeFromRight(100));
     matches.setBounds(lib);
-    auto footer = area.removeFromBottom(38);
+    auto bus = area.removeFromBottom(28);
+    curve.setBounds(bus.removeFromLeft(130));
+    split.setBounds(bus.removeFromRight(90));
+    auto bw = bus.getWidth() / 3;
+    for (auto *control : {&master, &booth, &blend})
+      control->setBounds(bus.removeFromLeft(bw));
+    auto footer = area.removeFromBottom(32);
     device.setBounds(footer.removeFromRight(120));
     record.setBounds(footer.removeFromRight(130));
     stageButton.setBounds(footer.removeFromRight(100));
@@ -462,14 +525,19 @@ public:
     const int h = area.getHeight() / 4;
     for (auto &r : rows) {
       auto strip = area.removeFromTop(h).reduced(3);
-      r.title.setBounds(strip.removeFromTop(22));
-      r.wave->setBounds(strip.removeFromTop(std::max(16, h / 6)));
-      auto controls = strip.removeFromTop(28);
+      auto header = strip.removeFromTop(22);
+      r.side.setBounds(header.removeFromRight(80));
+      r.beats.setBounds(header.removeFromRight(115));
+      r.meter.setBounds(header.removeFromRight(150).reduced(6, 6));
+      r.title.setBounds(header);
+      r.wave->setBounds(strip.removeFromTop(std::max(12, h - 135)));
+      auto controls = strip.removeFromTop(26);
       for (auto *btn : {&r.load, &r.play, &r.back, &r.loop, &r.sync, &r.pfl,
-                        &r.grid, &r.quant, &r.jump})
+                        &r.grid, &r.quant, &r.rewind, &r.jump})
         btn->setBounds(
-            controls.removeFromLeft(std::max(48, getWidth() / 10)).reduced(1));
-      auto sliders = strip.removeFromTop(30);
+            controls.removeFromLeft(std::max(48, (getWidth() - 22) / 10))
+                .reduced(1));
+      auto sliders = strip.removeFromTop(24);
       int width = sliders.getWidth() / 4;
       for (auto *s : {&r.seek, &r.pitch, &r.level, &r.bpm})
         s->setBounds(sliders.removeFromLeft(width));
@@ -486,10 +554,13 @@ public:
 
 private:
   struct Row {
+    double peak = 0;
+    juce::ProgressBar meter{peak};
+    juce::ComboBox side, beats;
     juce::Label title;
     juce::TextButton load{"Load"}, play{"Play / pause"}, back{"Reverse"},
-        loop{"Loop 4"}, sync{"Sync"}, pfl{"Cue bus"}, grid{"Downbeat"},
-        quant{"Quantize"}, jump{"Jump +4"};
+        loop{"Loop"}, sync{"Sync"}, pfl{"Cue bus"}, grid{"Downbeat"},
+        quant{"Quantize"}, rewind{"Jump -"}, jump{"Jump +"};
     std::array<juce::TextButton, 8> cues;
     juce::Slider seek, pitch, level, bpm;
     std::array<juce::Slider, 4> tone;
@@ -519,11 +590,17 @@ private:
   std::vector<std::shared_ptr<Source>> retired;
   Mailbox<Change, 256> commands;
   juce::ThreadPool workers{1};
-  juce::Slider cross;
+  Mixer mixer;
+  std::array<Mixer::Side, 4> sides{
+      {Mixer::left, Mixer::right, Mixer::left, Mixer::right}};
+  std::array<std::atomic<int>, 4> flags{};
+  juce::Slider cross, master, booth, blend;
+  juce::ComboBox curve;
+  juce::TextButton split{"Split cue"};
   juce::TextButton device{"Audio outputs"};
   std::unique_ptr<juce::FileChooser> chooser;
   std::atomic<unsigned> misses{0};
-  double sampleRate{48000}, crossValue{.5};
+  double sampleRate{48000};
   void show(juce::Component &c) { addAndMakeVisible(c); }
   bool submit(Change c) {
     if (commands.push(c))
@@ -541,6 +618,7 @@ private:
               F callback) {
     show(s);
     s.setRange(lo, hi);
+    s.setNumDecimalPlacesToDisplay(2);
     s.setValue(initial);
     s.setTextBoxStyle(juce::Slider::TextBoxRight, false, 54, 22);
     s.onValueChange = [&s, callback] { callback(s.getValue()); };
@@ -554,16 +632,43 @@ private:
       racks[c.deck].toggle(size_t(c.value));
       return;
     }
+    switch (c.op) {
+    case Op::master:
+      mixer.master = c.value;
+      return;
+    case Op::booth:
+      mixer.booth = c.value;
+      return;
+    case Op::blend:
+      mixer.cueMix = c.value;
+      return;
+    case Op::split:
+      mixer.split = !mixer.split;
+      return;
+    case Op::curve:
+      mixer.curve = static_cast<Mixer::Curve>(int(c.value));
+      return;
+    case Op::assign:
+      sides[c.deck] = static_cast<Mixer::Side>(int(c.value));
+      return;
+    default:
+      break;
+    }
     auto &v = voices[c.deck];
     if (c.op == Op::load) {
-      v = Voice{};
+      Voice fresh;
+      fresh.level = v.level;
+      fresh.pitch = v.pitch;
+      fresh.pfl = v.pfl;
+      fresh.quantized = v.quantized;
+      v = fresh;
       v.source = c.source;
       v.grid.rate = c.source->rate;
       active[c.deck].store(c.source);
       return;
     }
     if (c.op == Op::cross) {
-      crossValue = c.value;
+      mixer.cross = c.value;
       return;
     }
     if (c.op == Op::level) {
@@ -580,6 +685,14 @@ private:
     }
     if (c.op == Op::bass || c.op == Op::mid || c.op == Op::high) {
       channels[c.deck].gain[int(c.op) - int(Op::bass)] = float(c.value);
+      return;
+    }
+    if (c.op == Op::pfl) {
+      v.pfl = !v.pfl;
+      return;
+    }
+    if (c.op == Op::quantize) {
+      v.quantized = !v.quantized;
       return;
     }
     if (!v.source)
@@ -602,18 +715,14 @@ private:
       v.frame = std::clamp(v.frame + c.value * v.grid.beat(), 0., last);
       v.end = 0;
       break;
-    case Op::quantize:
-      v.quantized = !v.quantized;
-      break;
+
     case Op::bpm:
       v.grid.bpm = c.value;
       break;
     case Op::downbeat:
       v.grid.origin = v.frame;
       break;
-    case Op::pfl:
-      v.pfl = !v.pfl;
-      break;
+
     case Op::cue: {
       auto &cue = v.cues[static_cast<size_t>(c.value)];
       if (cue < 0)
@@ -790,6 +899,13 @@ private:
     controllers.drain();
     bool caughtUp = true;
     for (int i = 0; i < 4; ++i) {
+      auto &row = rows[i];
+      row.peak = std::max(row.peak * .93, peaks[i].load() / 1000.);
+      int state = flags[i].load();
+      for (auto *b : {&row.play, &row.back, &row.loop, &row.pfl, &row.quant}) {
+        b->setToggleState((state & 1) != 0, juce::dontSendNotification);
+        state >>= 1;
+      }
       caughtUp &= active[i].load() == current[i].get();
       rows[i].wave->progress = positions[i].load() / 10000.;
       rows[i].wave->repaint();
@@ -812,8 +928,8 @@ class App final : public juce::JUCEApplication {
       setUsingNativeTitleBar(true);
       setContentOwned(new Console, true);
       setResizable(true, true);
-      setResizeLimits(720, 740, 4096, 4096);
-      centreWithSize(1100, 820);
+      setResizeLimits(920, 800, 4096, 4096);
+      centreWithSize(1100, 860);
       setVisible(true);
     }
     void closeButtonPressed() override {

@@ -11,33 +11,47 @@ class StreamCache {
 public:
   static constexpr int frames = 4096;
   using Page = std::array<std::array<float, frames>, 2>;
-  std::atomic<int64_t> wanted{0};
+  std::atomic<int64_t> wanted{0}, wrap{-1};
   template <class Read> void fill(Read read) {
-    const auto first = wanted.load(std::memory_order_relaxed) / frames;
-    for (int offset : {0, 1, -1, 2}) {
-      auto page = first + offset;
-      if (page < 0)
-        continue;
-      auto &slot = slots[static_cast<size_t>(page) % slots.size()];
-      if (slot.key.load() == page || slot.busy.exchange(true))
-        continue;
-      read(page * frames, slot.samples);
-      slot.key.store(page);
-      slot.busy.store(false);
-    }
+    auto preload = [&read](auto &bank, int64_t position) {
+      if (position < 0)
+        return;
+      const auto first = position / frames;
+      for (int offset : {0, 1, -1, 2}) {
+        auto page = first + offset;
+        if (page < 0)
+          continue;
+        auto &slot = bank[static_cast<size_t>(page) % bank.size()];
+        if (slot.key.load() == page || slot.busy.exchange(true))
+          continue;
+        read(page * frames, slot.samples);
+        slot.key.store(page);
+        slot.busy.store(false);
+      }
+    };
+    preload(slots, wanted.load());
+    // A long loop may wrap to a page that aliases the current slot.
+    preload(boundary, wrap.load());
   }
   bool sample(int64_t pos, float &l, float &r) noexcept {
-    const auto page = pos / frames;
-    auto &slot = slots[static_cast<size_t>(page) % slots.size()];
-    if (slot.busy.exchange(true))
+    if (pos < 0)
       return false;
-    const bool valid = slot.key.load() == page;
-    if (valid) {
-      l = slot.samples[0][pos % frames];
-      r = slot.samples[1][pos % frames];
-    }
-    slot.busy.store(false);
-    return valid;
+    const auto page = pos / frames;
+    auto fetch = [&](auto &bank) {
+      auto &slot = bank[static_cast<size_t>(page) % bank.size()];
+      if (slot.key.load() != page)
+        return false;
+      if (slot.busy.exchange(true))
+        return false;
+      const bool valid = slot.key.load() == page;
+      if (valid) {
+        l = slot.samples[0][pos % frames];
+        r = slot.samples[1][pos % frames];
+      }
+      slot.busy.store(false);
+      return valid;
+    };
+    return fetch(slots) || fetch(boundary);
   }
 
 private:
@@ -47,6 +61,7 @@ private:
     Page samples{};
   };
   std::array<Slot, 8> slots{};
+  std::array<Slot, 4> boundary{};
 };
 static_assert(std::atomic<int64_t>::is_always_lock_free &&
               std::atomic<bool>::is_always_lock_free);

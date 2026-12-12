@@ -25,4 +25,9 @@ int main() {
   cache.fill(read);
   if (cache.sample(0, l, r) || !cache.sample(4096 * 16, l, r))
     return EXIT_FAILURE;
+  cache.wrap = 0;
+  cache.fill(read);
+  if (!cache.sample(0, l, r) || l != 0 || !cache.sample(4096 * 16, l, r) ||
+      l != 4096 * 16 || cache.sample(-1, l, r))
+    return EXIT_FAILURE;
 }
