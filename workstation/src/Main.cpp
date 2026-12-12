@@ -6,6 +6,7 @@
 #include "Library.h"
 #include "Mixer.h"
 #include "Recorder.h"
+#include "SamplerPanel.h"
 #include "Stage.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_opengl/juce_opengl.h>
@@ -138,6 +139,7 @@ class Console final : public juce::Component,
 public:
   Console() {
     formats.registerBasicFormats();
+    show(sampler);
     for (int i = 0; i < 4; ++i) {
       auto &row = rows[i];
       row.wave = std::make_unique<Waveform>(formats, thumbnailCache);
@@ -438,7 +440,7 @@ public:
       box.launchAsync();
     };
     gpu.attachTo(*this);
-    setSize(1100, 860);
+    setSize(1100, 900);
     deviceManager.initialiseWithDefaultDevices(0, 2);
     deviceManager.addAudioCallback(this);
     startTimerHz(60);
@@ -533,12 +535,14 @@ public:
       peaks[i].store(static_cast<int>(1000 * std::min(1.f, peak)));
       positions[i].store(static_cast<int>(10000 * v.frame / src->length));
     }
-    if (numOutputs >= 2 && outputs[0] && outputs[1])
+    if (numOutputs >= 2 && outputs[0] && outputs[1]) {
+      sampler.engine.render(outputs[0], outputs[1], count, sampleRate);
       for (int n = 0; n < count; ++n) {
         racks[4].process(outputs[0][n], outputs[1][n],
                          voices[0].grid.bpm * voices[0].pitch);
         mixer.route(outputs, numOutputs, n);
       }
+    }
     for (int ch = 0; ch < numOutputs; ++ch) {
       auto *samples = outputs[ch];
       if (!samples)
@@ -570,6 +574,7 @@ public:
     target.setBounds(lib.removeFromRight(100));
     recall.setBounds(lib.removeFromRight(100));
     matches.setBounds(lib);
+    sampler.setBounds(area.removeFromTop(26));
     auto bus = area.removeFromBottom(28);
     curve.setBounds(bus.removeFromLeft(130));
     split.setBounds(bus.removeFromRight(90));
@@ -674,6 +679,7 @@ private:
     }
   }
   juce::ThreadPool workers{1};
+  SamplerPanel sampler{formats, workers};
   Mixer mixer;
   std::array<Mixer::Side, 4> sides{
       {Mixer::left, Mixer::right, Mixer::left, Mixer::right}};
@@ -1091,8 +1097,8 @@ class App final : public juce::JUCEApplication {
       setUsingNativeTitleBar(true);
       setContentOwned(new Console, true);
       setResizable(true, true);
-      setResizeLimits(920, 800, 4096, 4096);
-      centreWithSize(1100, 860);
+      setResizeLimits(920, 840, 4096, 4096);
+      centreWithSize(1100, 900);
       setVisible(true);
     }
     void closeButtonPressed() override {

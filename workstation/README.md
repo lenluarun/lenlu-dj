@@ -23,7 +23,7 @@ File picker / library query
   -> bounded command queue -> audio callback selects Source
 
 Decoder thread -> fixed stereo pages -> callback -> 4 voices -> EQ + echo
-  -> level and crossfader -> master inserts -> linked limiter -> master 1/2
+  -> level and crossfader + sampler -> master inserts -> linked limiter -> master 1/2
   -> limited bus before master volume       -> booth 5/6
   -> pre-fader listen and cue/master blend -> headphones 3/4
   -> master recording ring                  -> WAV/FLAC writer thread
@@ -44,7 +44,8 @@ Each source caches eight pages of 4096 stereo frames plus a separate four-page c
 3. Search track history by a substring, select a destination deck and load the result. Two files sharing a title keep separate catalogue entries.
 4. Choose a MIDI input, destination deck and action. Press Learn MIDI and send a note or CC. Reopen the app and verify that the mapping is retained. Opt into OSC reception to accept float messages on UDP port 9500. Supported addresses are /deck/1/level, /deck/1/pitch and /deck/1/play, with deck numbers 1 through 4 and values 0 through 1.
 5. Record to a WAV or FLAC file, stop and reopen the file. Confirm cue-only audio is absent from the master recording. Open Stage and move the detached window to the second display. Its rings respond to the channel peaks.
-6. Run render-benchmark for DSP processing-time percentiles at 48 kHz and 256 frames. The allocation fence covers the benchmarked DSP. Physical round-trip latency and driver xruns require loopback equipment.
+6. Click an empty sampler pad and choose an audio clip up to 10 seconds and 960,000 frames. One shot restarts on each press. Loop repeats the whole clip. Stutter repeats its first 125 ms. Press a running loop or stutter again to stop it. Use Load pad to replace a sample. Switch banks during playback and check that Stop pads silences all banks. Record a pad with the decks paused and check for it in the saved master file. Eight banks are available initially. The + button expands to 16 banks. The sampler plays up to 16 voices, with a 256 MiB loaded audio budget. Clips are session-only.
+7. Run render-benchmark for DSP processing-time percentiles at 48 kHz and 256 frames. The allocation fence covers the benchmarked DSP. Physical round-trip latency and driver xruns require loopback equipment.
 
 ## Phase status and acceptance gaps
 
@@ -55,7 +56,7 @@ Each source caches eight pages of 4096 stereo frames plus a separate four-page c
 | 3 | Four decks, A/B/thru assignment, EQ, trim, filter, three fader curves, stereo peak limiter, split cue, booth and meters | Physical route verification, gain smoothing |
 | 4 | Worker BPM and key estimates, grid editing, eight saved cues or loops per track, quantization, tempo/phase sync, pad undo/redo | Rubber Band, slip/censor/brake, nudge, legacy deck paging |
 | 5 | SQLite history and search, worker decoding and thumbnail generation | Tags, ratings, smart crates, folders/USB watch, relinking, LUFS |
-| 6 | Channel EQ and tempo echo plus per-deck and master insert chains for flanger, phaser, crusher, gate, filter sweep, reverb and beat roll | Sampler parity, reorderable slots and effect presets |
+| 6 | Channel EQ and tempo echo plus per-deck and master insert chains for flanger, phaser, crusher, gate, filter sweep, reverb and beat roll, 8–16 banks of eight sampler pads | Persistent sampler assignments, reorderable slots and effect presets |
 | 7 | MIDI learn with local mapping persistence, OSC input, selectable audio device and cue channels | HID, OSC output, hotplug, mapping import/export, extended routing |
 | 8 | Worker WAV/FLAC recorder | ONNX stem model and inference, AutoDJ, streaming |
 | 9 | Detached OpenGL-composited audio-reactive stage | GPU sharing, NDI, Spout/Syphon, lighting protocols |
@@ -66,7 +67,7 @@ Use the published v1.5 desktop for performance sessions until native parity and 
 
 ## Developer verification
 
-The automated checks cover parts of inventory 03, 05, 06, 07, 08, 09, 16 and 17. They do not establish full live playback or installer parity.
+The automated checks cover parts of inventory 03, 05, 06, 07, 08, 09, 11, 16 and 17. They do not establish full live playback or installer parity.
 
 | Source | Regression coverage |
 | --- | --- |
@@ -74,6 +75,7 @@ The automated checks cover parts of inventory 03, 05, 06, 07, 08, 09, 16 and 17.
 | `src/Mixer.h`, `tests/mixer.cpp` | Three gain curves, through assignment, stereo ratio under limiting, release, split cue and booth independence |
 | `src/Pads.h`, `src/Library.h`, `tests/library.cpp` | Path isolation, eight slots, shortened files, clearing, bounded undo and redo invalidation |
 | `src/Channel.h`, `src/Effects.h`, `src/Analyzer.h`, `tests/dsp.cpp` | EQ path, delay timing, filter attenuation, insert stability, synthetic tempo and chord estimates |
+| `src/Sampler.h`, `src/SamplerPanel.h`, `tests/sampler.cpp` | Sample-rate conversion, retrigger, concurrent banks, stutter, replacement, global stop and master routing |
 | `tests/render-benchmark.cpp`, `tests/allocation-fence.cpp` | Four channels of EQ and delay at 48 kHz with 256-frame blocks. The fence excludes device, decoder and UI code. |
 
 The message thread in `src/Main.cpp` owns source lifetimes. Audio edits go back through a fixed queue. The UI copies the path before releasing retired sources, and the worker serializes writes to SQLite. The device health line reports driver output latency, xruns and late source frames. Seek-related cache misses can increment the last counter. Measure round-trip latency separately with a physical loopback.
